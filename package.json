@@ -1,0 +1,42 @@
+{
+  "name": "@openrin/plugin-db-migrator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/server.ts",
+  "types": "./src/server.ts",
+  "exports": {
+    ".": "./src/server.ts",
+    "./admin": "./src/admin.ts",
+    "./rin.plugin.json": "./rin.plugin.json"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "peerDependencies": {
+    "@openrin/admin-runtime": "^1.0.1-alpha21",
+    "@openrin/admin-ui": "^1.0.1-alpha21",
+    "@openrin/contracts": "^1.0.1-alpha21",
+    "@openrin/i18n": "^1.0.1-alpha21",
+    "@openrin/plugin-kernel": "^1.0.1-alpha21",
+    "@openrin/server": "^1.0.1-alpha21",
+    "@openrin/ui": "^1.0.1-alpha21",
+    "lucide-vue-next": "^1.0.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "@openrin/admin-runtime": "1.0.1-alpha21",
+    "@openrin/admin-ui": "1.0.1-alpha21",
+    "@openrin/contracts": "1.0.1-alpha21",
+    "@openrin/i18n": "1.0.1-alpha21",
+    "@openrin/plugin-kernel": "1.0.1-alpha21",
+    "@openrin/server": "1.0.1-alpha21",
+    "@openrin/ui": "1.0.1-alpha21",
+    "@types/bun": "latest",
+    "lucide-vue-next": "^1.0.0",
+    "typescript": "^5.8.3",
+    "vue": "^3.5.13"
+  }
+}
