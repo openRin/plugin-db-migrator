@@ -3,6 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "files": [
+    "rin.plugin.json",
+    "src",
+    "!src/**/__tests__",
+    "!src/**/*.test.*",
+    "!src/**/*.spec.*"
+  ],
   "main": "./src/server.ts",
   "types": "./src/server.ts",
   "exports": {
