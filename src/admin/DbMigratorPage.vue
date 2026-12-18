@@ -158,7 +158,7 @@ const {
 </template>
 
 <style scoped lang="less">
-@import "@openrin/ui/styles/tokens.less";
+@import (reference) "@openrin/ui/styles/tokens.less";
 
 .dbm-binding-list {
   border: 1px solid var(--rin-border);

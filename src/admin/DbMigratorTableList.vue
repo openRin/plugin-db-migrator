@@ -72,7 +72,7 @@ const expanded = ref(false);
 </template>
 
 <style scoped lang="less">
-@import "@openrin/ui/styles/tokens.less";
+@import (reference) "@openrin/ui/styles/tokens.less";
 
 .dbm-table-wrap {
   width: 100%;
