@@ -11,7 +11,7 @@ import {
   writeMigrationJob,
 } from "./engine-job.ts";
 import { handlePrepareTask } from "./engine-prepare.ts";
-import { countTableRows, quoteIdent } from "./schema.ts";
+import { countTableRows, prepareCountTableRows, quoteIdent } from "./schema.ts";
 import {
   DB_MIGRATOR_JOB_KEY,
   DB_MIGRATOR_PROBE_KEY,
@@ -27,8 +27,9 @@ export {
   writeMigrationJob,
 };
 
-const COPY_ROW_LIMIT = 25;
+const COPY_ROW_LIMIT = 100;
 const COPY_PAYLOAD_BUDGET_BYTES = 256 * 1024;
+const D1_MAX_BIND_PARAMS = 99;
 const VERIFY_TABLE_CHUNK = 8;
 
 export async function handleCopyChunkTask(
@@ -65,6 +66,12 @@ export async function handleCopyChunkTask(
     const table = job.tables[tableIndex]!;
     const lastRowId = Math.max(0, Number(data.lastRowId ?? 0));
     const offset = Math.max(0, Number(data.offset ?? 0));
+    const pkCols = table.pkColumns ?? [];
+    const useKeysetPk = !table.hasRowId && pkCols.length > 0;
+    const lastPkValues =
+      useKeysetPk && Array.isArray(data.lastPkValues) && data.lastPkValues.length === pkCols.length
+        ? data.lastPkValues
+        : null;
     const quotedTbl = quoteIdent(table.name);
     const colList = table.columns.map(quoteIdent).join(", ");
     const isSiteSettings = table.name === "site_settings";
@@ -74,27 +81,44 @@ export async function handleCopyChunkTask(
       const sql = isSiteSettings
         ? `SELECT rowid AS __rin_rowid, ${colList} FROM ${quotedTbl} WHERE key NOT IN (?, ?) AND rowid > ? ORDER BY rowid ASC LIMIT ?`
         : `SELECT rowid AS __rin_rowid, ${colList} FROM ${quotedTbl} WHERE rowid > ? ORDER BY rowid ASC LIMIT ?`;
-      const res = isSiteSettings
-        ? await sourceDb
-            .prepare(sql)
-            .bind(DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, lastRowId, COPY_ROW_LIMIT)
-            .all<Record<string, unknown>>()
-        : await sourceDb
-            .prepare(sql)
-            .bind(lastRowId, COPY_ROW_LIMIT)
-            .all<Record<string, unknown>>();
+      const args = isSiteSettings
+        ? [DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, lastRowId, COPY_ROW_LIMIT]
+        : [lastRowId, COPY_ROW_LIMIT];
+      const res = await sourceDb.prepare(sql).bind(...args).all<Record<string, unknown>>();
+      rows = res.results ?? [];
+    } else if (useKeysetPk) {
+      const whereParts: string[] = [];
+      const args: unknown[] = [];
+      if (isSiteSettings) {
+        whereParts.push("key NOT IN (?, ?)");
+        args.push(DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY);
+      }
+      if (lastPkValues) {
+        const quotedPk = pkCols.map(quoteIdent);
+        if (quotedPk.length === 1) {
+          whereParts.push(`${quotedPk[0]!} > ?`);
+          args.push(lastPkValues[0]);
+        } else {
+          const pkPlaceholders = quotedPk.map(() => "?").join(", ");
+          whereParts.push(`(${quotedPk.join(", ")}) > (${pkPlaceholders})`);
+          args.push(...lastPkValues);
+        }
+      }
+      const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")} ` : "";
+      const orderCols = pkCols.map((c) => `${quoteIdent(c)} ASC`).join(", ");
+      const sql = `SELECT ${colList} FROM ${quotedTbl} ${whereClause}ORDER BY ${orderCols} LIMIT ?`;
+      args.push(COPY_ROW_LIMIT);
+      const res = await sourceDb.prepare(sql).bind(...args).all<Record<string, unknown>>();
       rows = res.results ?? [];
     } else {
       const orderCols = table.columns[0] ? `ORDER BY ${quoteIdent(table.columns[0])} ASC` : "";
       const sql = isSiteSettings
         ? `SELECT ${colList} FROM ${quotedTbl} WHERE key NOT IN (?, ?) ${orderCols} LIMIT ? OFFSET ?`
         : `SELECT ${colList} FROM ${quotedTbl} ${orderCols} LIMIT ? OFFSET ?`;
-      const res = isSiteSettings
-        ? await sourceDb
-            .prepare(sql)
-            .bind(DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, COPY_ROW_LIMIT, offset)
-            .all<Record<string, unknown>>()
-        : await sourceDb.prepare(sql).bind(COPY_ROW_LIMIT, offset).all<Record<string, unknown>>();
+      const args = isSiteSettings
+        ? [DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, COPY_ROW_LIMIT, offset]
+        : [COPY_ROW_LIMIT, offset];
+      const res = await sourceDb.prepare(sql).bind(...args).all<Record<string, unknown>>();
       rows = res.results ?? [];
     }
 
@@ -124,9 +148,23 @@ export async function handleCopyChunkTask(
           );
         }
       } else {
-        const insertSql = `INSERT OR REPLACE INTO ${quotedTbl} (${colList}) VALUES (${placeholders})`;
-        for (const row of selectedRows) {
-          stmts.push(targetDb.prepare(insertSql).bind(...table.columns.map((c) => row[c] ?? null)));
+        const rowsPerStmt = Math.max(1, Math.floor(D1_MAX_BIND_PARAMS / Math.max(1, table.columns.length)));
+        const rowPlaceholder = `(${placeholders})`;
+        for (let i = 0; i < selectedRows.length; i += rowsPerStmt) {
+          const chunk = selectedRows.slice(i, i + rowsPerStmt);
+          const valuesClause =
+            chunk.length === 1
+              ? rowPlaceholder
+              : Array.from({ length: chunk.length }, () => rowPlaceholder).join(", ");
+          const bindValues: unknown[] = [];
+          for (const row of chunk) {
+            for (const c of table.columns) bindValues.push(row[c] ?? null);
+          }
+          stmts.push(
+            targetDb
+              .prepare(`INSERT OR REPLACE INTO ${quotedTbl} (${colList}) VALUES ${valuesClause}`)
+              .bind(...bindValues),
+          );
         }
       }
       await targetDb.batch(stmts);
@@ -139,48 +177,30 @@ export async function handleCopyChunkTask(
     const hitEndOfTable = rows.length < COPY_ROW_LIMIT && selectedRows.length === rows.length;
 
     if (!hitEndOfTable && selectedRows.length > 0) {
-      const nextLastRowId = table.hasRowId
-        ? Number(selectedRows[selectedRows.length - 1]!.__rin_rowid ?? lastRowId)
-        : 0;
-      const nextOffset = table.hasRowId ? 0 : offset + selectedRows.length;
-      await writeMigrationJob(env.DB, {
-        ...job,
-        tables: updatedTables,
-        copiedRows,
-        updatedAt: nowIso,
-      });
+      const lastRow = selectedRows[selectedRows.length - 1]!;
+      const nextLastRowId = table.hasRowId ? Number(lastRow.__rin_rowid ?? lastRowId) : 0;
+      const nextOffset = table.hasRowId || useKeysetPk ? 0 : offset + selectedRows.length;
+      const nextLastPkValues = useKeysetPk ? pkCols.map((c) => lastRow[c] ?? null) : null;
+      await writeMigrationJob(env.DB, { ...job, tables: updatedTables, copiedRows, updatedAt: nowIso });
       await enqueueTask(env, {
         type: TASK_COPY_CHUNK,
-        data: { jobId: job.id, tableIndex, lastRowId: nextLastRowId, offset: nextOffset },
+        data: { jobId: job.id, tableIndex, lastRowId: nextLastRowId, offset: nextOffset, lastPkValues: nextLastPkValues },
       });
       return;
     }
 
     let nextIdx = tableIndex + 1;
-    while (nextIdx < updatedTables.length && updatedTables[nextIdx]!.sourceRows === 0) {
-      nextIdx += 1;
-    }
+    while (nextIdx < updatedTables.length && updatedTables[nextIdx]!.sourceRows === 0) nextIdx += 1;
     if (nextIdx < updatedTables.length) {
-      await writeMigrationJob(env.DB, {
-        ...job,
-        tables: updatedTables,
-        copiedRows,
-        updatedAt: nowIso,
-      });
+      await writeMigrationJob(env.DB, { ...job, tables: updatedTables, copiedRows, updatedAt: nowIso });
       await enqueueTask(env, {
         type: TASK_COPY_CHUNK,
-        data: { jobId: job.id, tableIndex: nextIdx, lastRowId: 0, offset: 0 },
+        data: { jobId: job.id, tableIndex: nextIdx, lastRowId: 0, offset: 0, lastPkValues: null },
       });
       return;
     }
 
-    await writeMigrationJob(env.DB, {
-      ...job,
-      phase: "verifying",
-      tables: updatedTables,
-      copiedRows,
-      updatedAt: nowIso,
-    });
+    await writeMigrationJob(env.DB, { ...job, phase: "verifying", tables: updatedTables, copiedRows, updatedAt: nowIso });
     await enqueueTask(env, { type: TASK_VERIFY, data: { jobId: job.id, tableIndex: 0 } });
   } catch (err) {
     if (isFinalAttempt) {
@@ -213,19 +233,30 @@ export async function handleVerifyTask(
     const startIdx = Math.max(0, Number(data.tableIndex ?? 0));
     const endIdx = Math.min(job.tables.length, startIdx + VERIFY_TABLE_CHUNK);
     const updatedTables = [...job.tables];
+    const slice = updatedTables.slice(startIdx, endIdx);
 
-    for (let i = startIdx; i < endIdx; i += 1) {
-      const tbl = updatedTables[i]!;
-      const [srcCount, tgtCount] = await Promise.all([
-        countTableRows(sourceDb, tbl.name),
-        countTableRows(targetDb, tbl.name).catch(() => -1),
+    if (slice.length > 0) {
+      const srcCountStmts = slice.map((tbl) => prepareCountTableRows(sourceDb, tbl.name));
+      const tgtCountStmts = slice.map((tbl) => prepareCountTableRows(targetDb, tbl.name));
+      const [srcResults, tgtResults] = await Promise.all([
+        sourceDb.batch<{ cnt?: number }>(srcCountStmts),
+        targetDb.batch<{ cnt?: number }>(tgtCountStmts).catch(() => null),
       ]);
-      updatedTables[i] = {
-        ...tbl,
-        sourceRows: srcCount,
-        targetRows: tgtCount,
-        verified: tgtCount === srcCount,
-      };
+      const tgtCounts = tgtResults
+        ? tgtResults.map((res) => Number(res.results?.[0]?.cnt ?? 0))
+        : await Promise.all(slice.map((tbl) => countTableRows(targetDb, tbl.name).catch(() => -1)));
+
+      for (let i = 0; i < slice.length; i += 1) {
+        const tbl = updatedTables[startIdx + i]!;
+        const srcCount = Number(srcResults[i]?.results?.[0]?.cnt ?? 0);
+        const tgtCount = tgtCounts[i] ?? -1;
+        updatedTables[startIdx + i] = {
+          ...tbl,
+          sourceRows: srcCount,
+          targetRows: tgtCount,
+          verified: tgtCount === srcCount,
+        };
+      }
     }
 
     const nowIso = new Date().toISOString();

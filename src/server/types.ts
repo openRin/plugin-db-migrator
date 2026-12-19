@@ -38,6 +38,7 @@ export interface DbBindingSummaryDTO {
 export interface DbMigrationTablePlan {
   name: string;
   columns: string[];
+  pkColumns?: string[];
   hasRowId: boolean;
   isVirtualFts: boolean;
   sourceRows: number;

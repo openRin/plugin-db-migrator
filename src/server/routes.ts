@@ -13,7 +13,7 @@ import {
   writeMigrationJob,
 } from "./engine.ts";
 import { registerDbMigratorServerErrors } from "./errors.ts";
-import { introspectDatabase, summarizeBinding } from "./schema.ts";
+import { introspectDatabase, introspectDropStatements, summarizeBinding } from "./schema.ts";
 import {
   type DbBindingSummaryDTO,
   type DbMigrationJobDTO,
@@ -102,15 +102,17 @@ export function createDbMigratorRoutes() {
 
       await assertDistinctPhysicalDatabases(source.binding, target.binding);
 
-      const targetSummary = await summarizeBinding(target.binding);
       const overwriteTarget = Boolean(input.overwriteTarget);
-      if ((targetSummary.tableCount > 0 || targetSummary.totalRows > 0) && !overwriteTarget) {
-        throw new AppError("CONFLICT", 409, "dbMigrator.targetNotEmpty");
+      if (!overwriteTarget) {
+        const targetSummary = await summarizeBinding(target.binding);
+        if (targetSummary.tableCount > 0 || targetSummary.totalRows > 0) {
+          throw new AppError("CONFLICT", 409, "dbMigrator.targetNotEmpty");
+        }
       }
 
-      const [sourceSchema, targetSchema] = await Promise.all([
+      const [sourceSchema, targetDropStatements] = await Promise.all([
         introspectDatabase(source.binding),
-        overwriteTarget ? introspectDatabase(target.binding) : Promise.resolve(null),
+        overwriteTarget ? introspectDropStatements(target.binding) : Promise.resolve(null),
       ]);
 
       const nowIso = new Date().toISOString();
@@ -125,7 +127,7 @@ export function createDbMigratorRoutes() {
         totalRows: sourceSchema.totalRows,
         copiedRows: 0,
         ddlStatements: sourceSchema.ddlStatements,
-        dropStatements: targetSchema?.dropStatements ?? sourceSchema.dropStatements,
+        dropStatements: targetDropStatements ?? sourceSchema.dropStatements,
         tables: sourceSchema.tables.map((t) => ({
           ...t,
           copiedRows: 0,
