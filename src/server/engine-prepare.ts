@@ -49,15 +49,27 @@ export async function handlePrepareTask(
 
     const firstNonEmptyIdx = job.tables.findIndex((t) => t.sourceRows > 0);
     if (firstNonEmptyIdx === -1) {
-      await writeMigrationJob(env.DB, { ...job, phase: "verifying", updatedAt: nowIso });
+      await writeMigrationJob(env.DB, {
+        ...job,
+        phase: "verifying",
+        ddlStatements: [],
+        dropStatements: [],
+        updatedAt: nowIso,
+      });
       await enqueueTask(env, { type: TASK_VERIFY, data: { jobId: job.id, tableIndex: 0 } });
       return;
     }
 
-    await writeMigrationJob(env.DB, { ...job, phase: "copying", updatedAt: nowIso });
+    await writeMigrationJob(env.DB, {
+      ...job,
+      phase: "copying",
+      ddlStatements: [],
+      dropStatements: [],
+      updatedAt: nowIso,
+    });
     await enqueueTask(env, {
       type: TASK_COPY_CHUNK,
-      data: { jobId: job.id, tableIndex: firstNonEmptyIdx, lastRowId: 0, offset: 0 },
+      data: { jobId: job.id, tableIndex: firstNonEmptyIdx, lastRowId: 0, offset: 0, lastPkValues: null },
     });
   } catch (err) {
     if (isFinalAttempt) {

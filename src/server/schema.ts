@@ -6,6 +6,15 @@ interface SqliteMasterRow {
   tbl_name: string;
   sql: string | null;
 }
+interface TableInfoRow { name: string; pk?: number; }
+interface ParsedSchemaObjects {
+  objects: SqliteMasterRow[];
+  virtualFtsNames: Set<string>;
+  regularTableNames: string[];
+  virtualTableNames: string[];
+  tableSqlByName: Map<string, string>;
+  isShadowTable: (name: string) => boolean;
+}
 
 const FTS5_SHADOW_SUFFIX_RE = /_(data|idx|content|docsize|config)$/;
 const IGNORED_TABLE_PREFIXES = ["sqlite_", "_cf_"];
@@ -154,6 +163,68 @@ export async function summarizeBinding(
   return { tableCount: userTables.length, totalRows };
 }
 
+async function fetchSchemaObjects(db: D1Database): Promise<ParsedSchemaObjects> {
+  const masterRes = await db
+    .prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL")
+    .all<SqliteMasterRow>();
+  const objects = (masterRes.results ?? []).filter(
+    (o) => !isIgnoredObjectName(o.name) && !isIgnoredObjectName(o.tbl_name),
+  );
+  const virtualFtsNames = new Set(
+    objects.filter((o) => o.type === "table" && isVirtualFtsTableSql(o.sql)).map((o) => o.name),
+  );
+  const isShadowTable = (name: string): boolean => {
+    const match = name.match(FTS5_SHADOW_SUFFIX_RE);
+    return Boolean(match && virtualFtsNames.has(name.slice(0, match.index)));
+  };
+  const tableObjects = objects.filter((o) => o.type === "table" && !isShadowTable(o.name));
+  const regularTableNames = tableObjects.filter((o) => !virtualFtsNames.has(o.name)).map((o) => o.name);
+  const virtualTableNames = tableObjects.filter((o) => virtualFtsNames.has(o.name)).map((o) => o.name).sort();
+  const tableSqlByName = new Map(tableObjects.map((o) => [o.name, o.sql!]));
+  return { objects, virtualFtsNames, regularTableNames, virtualTableNames, tableSqlByName, isShadowTable };
+}
+
+function parseFkDeps(
+  regularTableNames: readonly string[],
+  fkResults: ReadonlyArray<D1Result<{ table?: string }> | undefined> | null,
+): Map<string, Set<string>> {
+  const fkDeps = new Map<string, Set<string>>();
+  for (let i = 0; i < regularTableNames.length; i += 1) {
+    const parents = new Set<string>();
+    for (const fk of fkResults?.[i]?.results ?? []) {
+      if (fk.table) parents.add(fk.table);
+    }
+    fkDeps.set(regularTableNames[i]!, parents);
+  }
+  return fkDeps;
+}
+
+function buildDropStatements(
+  objects: readonly SqliteMasterRow[],
+  virtualTableNames: readonly string[],
+  orderedRegular: readonly string[],
+): string[] {
+  const stmts: string[] = [];
+  for (const obj of objects) {
+    if (obj.type === "view") stmts.push(`DROP VIEW IF EXISTS ${quoteIdent(obj.name)}`);
+    else if (obj.type === "trigger") stmts.push(`DROP TRIGGER IF EXISTS ${quoteIdent(obj.name)}`);
+  }
+  for (const tbl of [...virtualTableNames].reverse()) stmts.push(`DROP TABLE IF EXISTS ${quoteIdent(tbl)}`);
+  for (const tbl of [...orderedRegular].reverse()) stmts.push(`DROP TABLE IF EXISTS ${quoteIdent(tbl)}`);
+  return stmts;
+}
+
+export async function introspectDropStatements(db: D1Database): Promise<string[]> {
+  const { objects, regularTableNames, virtualTableNames } = await fetchSchemaObjects(db);
+  const fkBatch = regularTableNames.length > 0
+    ? await db.batch<{ table?: string }>(
+        regularTableNames.map((tbl) => db.prepare(`PRAGMA foreign_key_list(${quoteIdent(tbl)})`)),
+      ).catch(() => null)
+    : null;
+  const orderedRegular = topoSortTables(regularTableNames, parseFkDeps(regularTableNames, fkBatch));
+  return buildDropStatements(objects, virtualTableNames, orderedRegular);
+}
+
 export interface IntrospectedDatabase {
   tables: DbMigrationTablePlan[];
   ddlStatements: string[];
@@ -162,116 +233,61 @@ export interface IntrospectedDatabase {
 }
 
 export async function introspectDatabase(db: D1Database): Promise<IntrospectedDatabase> {
-  const masterRes = await db
-    .prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL")
-    .all<SqliteMasterRow>();
-  const objects = (masterRes.results ?? []).filter(
-    (o) => !isIgnoredObjectName(o.name) && !isIgnoredObjectName(o.tbl_name),
-  );
+  const { objects, virtualFtsNames, regularTableNames, virtualTableNames, tableSqlByName, isShadowTable } =
+    await fetchSchemaObjects(db);
+  const allTableNames = [...regularTableNames, ...virtualTableNames];
+  const fkCount = regularTableNames.length;
+  const allCount = allTableNames.length;
 
-  const virtualFtsNames = new Set(
-    objects.filter((o) => o.type === "table" && isVirtualFtsTableSql(o.sql)).map((o) => o.name),
-  );
-
-  const isShadowTable = (name: string): boolean => {
-    const match = name.match(FTS5_SHADOW_SUFFIX_RE);
-    if (!match) return false;
-    return virtualFtsNames.has(name.slice(0, match.index));
-  };
-
-  const tableObjects = objects.filter((o) => o.type === "table" && !isShadowTable(o.name));
-  const regularTableNames = tableObjects
-    .filter((o) => !virtualFtsNames.has(o.name))
-    .map((o) => o.name);
-  const virtualTableNames = tableObjects
-    .filter((o) => virtualFtsNames.has(o.name))
-    .map((o) => o.name)
-    .sort();
-
-  const fkDeps = new Map<string, Set<string>>();
-  if (regularTableNames.length > 0) {
-    const fkBatch = await db
-      .batch<{ table: string }>(
-        regularTableNames.map((tbl) => db.prepare(`PRAGMA foreign_key_list(${quoteIdent(tbl)})`)),
-      )
-      .catch(() => null);
-    for (let i = 0; i < regularTableNames.length; i += 1) {
-      const tbl = regularTableNames[i]!;
-      const parents = new Set<string>();
-      for (const fk of fkBatch?.[i]?.results ?? []) {
-        if (fk.table) parents.add(fk.table);
-      }
-      fkDeps.set(tbl, parents);
-    }
+  let batchResults: D1Result<unknown>[] = [];
+  if (allCount > 0) {
+    const stmts: D1PreparedStatement[] = [
+      ...regularTableNames.map((tbl) => db.prepare(`PRAGMA foreign_key_list(${quoteIdent(tbl)})`)),
+      ...allTableNames.map((tbl) => db.prepare(`PRAGMA table_info(${quoteIdent(tbl)})`)),
+      ...allTableNames.map((tbl) => prepareCountTableRows(db, tbl)),
+    ];
+    batchResults = await db.batch(stmts);
   }
 
-  const orderedRegular = topoSortTables(regularTableNames, fkDeps);
+  const fkResults = batchResults.slice(0, fkCount) as D1Result<{ table?: string }>[];
+  const orderedRegular = topoSortTables(regularTableNames, parseFkDeps(regularTableNames, fkResults));
   const orderedAllTables = [...orderedRegular, ...virtualTableNames];
-  const tableSqlByName = new Map(tableObjects.map((o) => [o.name, o.sql!]));
 
-  const tables: DbMigrationTablePlan[] = [];
+  const metaByTable = new Map<string, DbMigrationTablePlan>();
   let totalRows = 0;
 
-  if (orderedAllTables.length > 0) {
-    const metaStmts: D1PreparedStatement[] = [];
-    for (const tbl of orderedAllTables) {
-      metaStmts.push(db.prepare(`PRAGMA table_info(${quoteIdent(tbl)})`));
-      metaStmts.push(prepareCountTableRows(db, tbl));
-    }
-    const metaResults = await db.batch(metaStmts);
-
-    for (let i = 0; i < orderedAllTables.length; i += 1) {
-      const tbl = orderedAllTables[i]!;
-      const infoRes = metaResults[i * 2] as D1Result<{ name: string }> | undefined;
-      const countRes = metaResults[i * 2 + 1] as D1Result<{ cnt?: number }> | undefined;
-      const columns = (infoRes?.results ?? []).map((c) => c.name).filter(Boolean);
-      const isVirtualFts = virtualFtsNames.has(tbl);
-      const hasRowId = isVirtualFts || !/\bWITHOUT\s+ROWID\b/i.test(tableSqlByName.get(tbl) ?? "");
-      const sourceRows = Number(countRes?.results?.[0]?.cnt ?? 0);
-      totalRows += sourceRows;
-      tables.push({
-        name: tbl,
-        columns,
-        hasRowId,
-        isVirtualFts,
-        sourceRows,
-      });
-    }
+  for (let i = 0; i < allCount; i += 1) {
+    const tbl = allTableNames[i]!;
+    const infoRes = batchResults[fkCount + i] as D1Result<TableInfoRow> | undefined;
+    const countRes = batchResults[fkCount + allCount + i] as D1Result<{ cnt?: number }> | undefined;
+    const infoRows = infoRes?.results ?? [];
+    const columns = infoRows.map((c) => c.name).filter(Boolean);
+    const pkColumns = infoRows
+      .filter((c) => Boolean(c.name) && Number(c.pk ?? 0) > 0)
+      .sort((a, b) => Number(a.pk ?? 0) - Number(b.pk ?? 0))
+      .map((c) => c.name);
+    const isVirtualFts = virtualFtsNames.has(tbl);
+    const hasRowId = isVirtualFts || !/\bWITHOUT\s+ROWID\b/i.test(tableSqlByName.get(tbl) ?? "");
+    const sourceRows = Number(countRes?.results?.[0]?.cnt ?? 0);
+    totalRows += sourceRows;
+    metaByTable.set(tbl, { name: tbl, columns, pkColumns, hasRowId, isVirtualFts, sourceRows });
   }
 
+  const tables = orderedAllTables.map((tbl) => metaByTable.get(tbl)!);
   const ddlStatements: string[] = [];
   for (const tbl of orderedAllTables) {
     const sql = tableSqlByName.get(tbl);
-    if (sql) {
-      ddlStatements.push(normalizeCreateDdl("table", sql));
-    }
+    if (sql) ddlStatements.push(normalizeCreateDdl("table", sql));
   }
   for (const obj of objects) {
     if (obj.type === "table" || isShadowTable(obj.tbl_name)) continue;
-    if (obj.sql) {
-      ddlStatements.push(normalizeCreateDdl(obj.type, obj.sql));
-    }
-  }
-
-  const dropStatements: string[] = [];
-  for (const obj of objects) {
-    if (obj.type === "view") {
-      dropStatements.push(`DROP VIEW IF EXISTS ${quoteIdent(obj.name)}`);
-    } else if (obj.type === "trigger") {
-      dropStatements.push(`DROP TRIGGER IF EXISTS ${quoteIdent(obj.name)}`);
-    }
-  }
-  for (const tbl of [...virtualTableNames].reverse()) {
-    dropStatements.push(`DROP TABLE IF EXISTS ${quoteIdent(tbl)}`);
-  }
-  for (const tbl of [...orderedRegular].reverse()) {
-    dropStatements.push(`DROP TABLE IF EXISTS ${quoteIdent(tbl)}`);
+    if (obj.sql) ddlStatements.push(normalizeCreateDdl(obj.type, obj.sql));
   }
 
   return {
     tables,
     ddlStatements,
-    dropStatements,
+    dropStatements: buildDropStatements(objects, virtualTableNames, orderedRegular),
     totalRows,
   };
 }
