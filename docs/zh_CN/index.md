@@ -8,6 +8,10 @@
 > - 同一个 Worker 上至少绑定 **2 个物理独立的 D1 数据库**（例如源库 `DB` 与目标库 `DB_TARGET`）；
 > - Worker 已绑定 **`TASK_QUEUE`**（迁移引擎通过 Cloudflare Queue 分片执行 DDL、复制与校验）。
 
+## 界面预览
+
+![D1 跨区域迁移后台绑定检查与环境就绪诊断面板](/screenshots/plugin-db-migrator-admin.webp)
+
 ## 4 步迁移向导流程
 
 1. **安装插件**：在 **管理后台 → 模块** 中一键安装 `openRin/plugin-db-migrator`，或在部署环境变量中添加：

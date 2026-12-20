@@ -9,6 +9,10 @@ Standalone D1-to-D1 region migration plugin for any [OpenRin](https://github.com
 - **Bounded Cloudflare Queue Pipeline**: Runs in three idempotent Queue phases (`db-migrator:prepare`, `db-migrator:copy-chunk`, `db-migrator:verify`) with 8 DDL statements per prepare batch, `<= 25` rows & `<= 256 KB` payload per copy chunk, and per-table row-count verification.
 - **Self-Contained Admin UI & 4-Locale I18N**: Built-in `en`, `zh-CN`, `zh-TW`, and `ja` translations for both admin UI and server errors, with live progress polling, overwrite protection, cancellation, and per-table verification breakdown.
 
+## Preview
+
+<a href="https://docs.openrin.org/screenshots/plugin-db-migrator-admin.webp"><img src="https://docs.openrin.org/screenshots/plugin-db-migrator-admin-1440w.webp" alt="D1 Region Migrator admin binding check and environment readiness diagnostics" /></a>
+
 ## Installation
 
 Add to `RIN_PLUGINS` in your OpenRin app deployment environment:

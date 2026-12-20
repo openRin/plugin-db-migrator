@@ -8,6 +8,10 @@
 > - At least **2 physically distinct D1 bindings** attached to the same Worker (e.g., `DB` and `DB_TARGET`);
 > - **`TASK_QUEUE`** bound to the Worker (the migrator executes DDL, row copies, and verification asynchronously over Cloudflare Queues).
 
+## Preview
+
+![D1 Region Migrator admin binding check and environment readiness diagnostics](/screenshots/plugin-db-migrator-admin.webp)
+
 ## 4-Step Migration Wizard
 
 1. **Install the plugin**: Click install for `openRin/plugin-db-migrator` under **Admin → Modules**, or add it to `RIN_PLUGINS`:
