@@ -32,13 +32,19 @@ export async function readMigrationJob(db: D1Database): Promise<DbMigrationJobDT
   }
 }
 
-export async function writeMigrationJob(db: D1Database, job: DbMigrationJobDTO): Promise<void> {
-  await db
+export function prepareWriteMigrationJob(
+  db: D1Database,
+  job: DbMigrationJobDTO,
+): D1PreparedStatement {
+  return db
     .prepare(
       "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
     )
-    .bind(DB_MIGRATOR_JOB_KEY, JSON.stringify(job), job.updatedAt)
-    .run();
+    .bind(DB_MIGRATOR_JOB_KEY, JSON.stringify(job), job.updatedAt);
+}
+
+export async function writeMigrationJob(db: D1Database, job: DbMigrationJobDTO): Promise<void> {
+  await prepareWriteMigrationJob(db, job).run();
 }
 
 export async function clearMigrationJob(db: D1Database): Promise<void> {
