@@ -1,9 +1,5 @@
 import { quoteIdent } from "./schema.ts";
-import {
-  DB_MIGRATOR_JOB_KEY,
-  DB_MIGRATOR_PROBE_KEY,
-  type DbMigrationTablePlan,
-} from "./types.ts";
+import { DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, type DbMigrationTablePlan } from "./types.ts";
 
 export interface BuiltSelectQuery {
   sql: string;
@@ -64,7 +60,8 @@ export function buildSelectChunkQuery(
     const orderCols = pkCols.map((c) => `${quoteIdent(c)} ASC`).join(", ");
     const hasLastPk = lastPkValues !== null && lastPkValues.length === pkCols.length;
     const trailingPkIsNull =
-      hasLastPk && (lastPkValues[pkCols.length - 1] === null || lastPkValues[pkCols.length - 1] === undefined);
+      hasLastPk &&
+      (lastPkValues[pkCols.length - 1] === null || lastPkValues[pkCols.length - 1] === undefined);
 
     if (trailingPkIsNull) {
       const sql = isSiteSettings
@@ -140,9 +137,7 @@ function appendPackedInserts(
     }
     const suffix = options.suffixSql ? ` ${options.suffixSql}` : "";
     stmts.push(
-      targetDb
-        .prepare(`${options.prefixSql} VALUES ${valuesClause}${suffix}`)
-        .bind(...bindValues),
+      targetDb.prepare(`${options.prefixSql} VALUES ${valuesClause}${suffix}`).bind(...bindValues),
     );
   }
 }

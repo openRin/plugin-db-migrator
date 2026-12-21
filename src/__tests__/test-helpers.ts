@@ -121,7 +121,9 @@ export function createGenericSourceDb(): Database {
     END;
   `);
   sqlite
-    .prepare("INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)")
+    .prepare(
+      "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)",
+    )
     .run("site.name", JSON.stringify("OpenRin App"), 1, "2026-01-01T00:00:00.000Z");
   return sqlite;
 }

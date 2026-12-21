@@ -26,7 +26,9 @@ export const dbMigratorAdminPlugin = defineAdminPlugin({
     const admin = ctx.require("admin");
     setDbMigratorLocaleSource(admin.locale);
     for (const [locale, messages] of Object.entries(DB_MIGRATOR_MESSAGES)) {
-      ctx.onDispose(admin.addMessages(locale, flattenMessages(messages as Record<string, unknown>)));
+      ctx.onDispose(
+        admin.addMessages(locale, flattenMessages(messages as Record<string, unknown>)),
+      );
     }
     ctx.onDispose(
       admin.addRoute({

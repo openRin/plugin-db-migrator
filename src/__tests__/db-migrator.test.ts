@@ -165,7 +165,9 @@ describe("@openrin/plugin-db-migrator", () => {
     }
 
     expect(seenTasks).toContain("db-migrator:prepare");
-    expect(seenTasks.filter((t) => t === "db-migrator:copy-chunk").length).toBeGreaterThanOrEqual(4);
+    expect(seenTasks.filter((t) => t === "db-migrator:copy-chunk").length).toBeGreaterThanOrEqual(
+      4,
+    );
     expect(seenTasks[seenTasks.length - 1]).toBe("db-migrator:verify");
 
     const status = (await (
@@ -253,10 +255,14 @@ describe("@openrin/plugin-db-migrator", () => {
   test("preserves job state across multi-chunk prepare, copy, and verify when targetBinding is primary DB with overwriteTarget=true", async () => {
     const sourceSqlite = createGenericSourceDb();
     sourceSqlite
-      .prepare("INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)")
+      .prepare(
+        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)",
+      )
       .run("site.name", JSON.stringify("Migrated Source"), 1, "2026-02-01T00:00:00.000Z");
     sourceSqlite
-      .prepare("INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)",
+      )
       .run("new.only", JSON.stringify("fresh"), 0, "2026-02-01T00:00:00.000Z");
     sourceSqlite
       .prepare("INSERT INTO projects (slug, name) VALUES (?, ?)")
@@ -276,10 +282,14 @@ describe("@openrin/plugin-db-migrator", () => {
       );
     `);
     primarySqlite
-      .prepare("INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)",
+      )
       .run("site.name", JSON.stringify("Old Primary"), 1, "2026-01-01T00:00:00.000Z");
     primarySqlite
-      .prepare("INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)",
+      )
       .run("old.only", JSON.stringify("stale"), 0, "2026-01-01T00:00:00.000Z");
     for (let i = 1; i <= 9; i += 1) {
       primarySqlite.exec(`CREATE TABLE legacy_${i} (id INTEGER PRIMARY KEY, val TEXT);`);
@@ -384,7 +394,9 @@ describe("@openrin/plugin-db-migrator", () => {
       CREATE TABLE legacy_old (id INTEGER PRIMARY KEY);
     `);
     primarySqlite
-      .prepare("INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, ?, ?)",
+      )
       .run("stale.setting", JSON.stringify("old"), 0, "2026-01-01T00:00:00.000Z");
 
     const primaryD1 = createTestD1(primarySqlite);
