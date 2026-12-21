@@ -46,9 +46,12 @@ const panelId = useId();
           <tr v-for="tbl in tables" :key="tbl.name">
             <td class="mono">{{ tbl.name }}</td>
             <td>
-              <RinBadge tone="muted">
-                {{ tbl.isVirtualFts ? t("kindFts") : t("kindTable") }}
+              <RinBadge v-if="tbl.isVirtualFts" tone="muted">
+                {{ t("kindFts") }}
               </RinBadge>
+              <span v-else class="rin-text" data-size="xs" data-tone="muted">
+                {{ t("kindTable") }}
+              </span>
             </td>
             <td class="num">{{ tbl.sourceRows }}</td>
             <td class="num">{{ tbl.copiedRows }}</td>

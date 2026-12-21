@@ -87,9 +87,12 @@ const {
           <div v-for="b in bindings" :key="b.bindingName" class="admin-list-row dbm-binding-row">
             <RinRow align="center" :gap="2" wrap>
               <RinCode :code="b.bindingName" variant="chip" />
-              <RinBadge :tone="b.isPrimary ? 'accent' : 'muted'">
-                {{ b.isPrimary ? t("primaryBadge") : t("secondaryBadge") }}
+              <RinBadge v-if="b.isPrimary" tone="accent">
+                {{ t("primaryBadge") }}
               </RinBadge>
+              <span v-else class="rin-text" data-size="xs" data-tone="muted">
+                {{ t("secondaryBadge") }}
+              </span>
             </RinRow>
             <span class="rin-text dbm-num" data-size="xs" data-tone="muted">
               {{ t("bindingMeta", { tables: b.tableCount, rows: b.totalRows }) }}
