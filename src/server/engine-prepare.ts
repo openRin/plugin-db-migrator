@@ -19,9 +19,9 @@ import {
 
 const DDL_CHUNK_SIZE = 8;
 const DROP_SITE_SETTINGS_RE =
-  /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:"site_settings"|site_settings\b)\s*;?$/i;
+  /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:"site_settings"|`site_settings`|\[site_settings\]|site_settings\b)\s*;?$/i;
 const CREATE_SITE_SETTINGS_RE =
-  /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"site_settings"|site_settings\b)/i;
+  /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"site_settings"|`site_settings`|\[site_settings\]|site_settings\b)(?=\s|\(|$)/i;
 
 interface PreparePlan {
   allSteps: string[];

@@ -7,13 +7,17 @@ import {
   RinCheckbox,
   RinCode,
   RinColumn,
+  RinDialog,
   RinGrid,
   RinRow,
   RinSelect,
 } from "@openrin/ui";
-import { Database, Play, RefreshCw } from "lucide-vue-next";
+import { Database, Info, Play, RefreshCw } from "lucide-vue-next";
+import { ref } from "vue";
 import DbMigratorProgressCard from "./DbMigratorProgressCard.vue";
 import { useDbMigrator } from "./use-db-migrator.ts";
+
+const cutoverOpen = ref(false);
 
 const {
   t,
@@ -56,6 +60,16 @@ const {
           </RinBadge>
         </template>
         <template #actions>
+          <RinButton
+            type="button"
+            :variant="job?.status === 'completed' ? 'secondary' : 'ghost'"
+            size="sm"
+            aria-haspopup="dialog"
+            @click="cutoverOpen = true"
+          >
+            <Info :size="14" />
+            <span>{{ t("cutoverTitle") }}</span>
+          </RinButton>
           <RinButton
             type="button"
             variant="secondary"
@@ -146,20 +160,24 @@ const {
         @cancel="handleCancel"
         @clear="handleClear"
       />
+    </RinColumn>
 
+    <RinDialog
+      :open="cutoverOpen"
+      :title="t('cutoverTitle')"
+      size="sm"
+      @update:open="cutoverOpen = $event"
+    >
       <RinCallout
         :tone="job?.status === 'completed' ? 'success' : 'neutral'"
         compact
-        :title="t('cutoverTitle')"
         :description="t('cutoverDesc')"
       />
-    </RinColumn>
+    </RinDialog>
   </div>
 </template>
 
 <style scoped lang="less">
-@import (reference) "@openrin/ui/styles/tokens.less";
-
 .dbm-binding-list {
   border: 1px solid var(--rin-border);
   border-radius: var(--rin-radius-md);

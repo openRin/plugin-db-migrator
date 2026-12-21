@@ -36,7 +36,7 @@ RIN_PLUGINS="openRin/plugin-db-migrator#main"
 
 ## 安全与一致性保障
 
-- **物理同库防呆校验**：启动前向源库写入一次性探针键 `db_migrator.probe` 并检测目标库是否可见，杜绝将两个指向同一物理实例的绑定误设为源/目标导致自覆盖。
+- **物理同库防呆校验**：启动前向源库写入一次性探针键 `db_migrator.probe` 并检测目标库是否可见，杜绝将两个指向同一物理实例的绑定误设为源/目标导致自覆盖（源库缺少 `site_settings` 表时安全跳过探针写入）。
 - **外键拓扑排序与 FTS5 支持**：自动跳过 `sqlite_*`、`_cf_*` 及 FTS5 影子表；按 `PRAGMA foreign_key_list` 先建先写父表（覆盖清表时逆序删除），FTS5 虚拟表保留精确 `rowid`。
 - **控制键自过滤**：复制 `site_settings` 时自动排除 `db_migrator.job` 与 `db_migrator.probe`。
 - **有界分片预算**：每片最多读取 **100 行** 且单批 SQL 估算负载不超过 **256 KB**，稳定适配 Workers Free Tier 与 D1 请求限制。
@@ -76,7 +76,7 @@ RIN_PLUGINS="openRin/plugin-db-migrator#main"
 | 阶段 / Queue `type` | 批处理策略 | 行为说明 |
 | --- | --- | --- |
 | 1. `db-migrator:prepare` | 每次 8 条 DDL（`DDL_CHUNK_SIZE = 8`） | 若启用 `overwriteTarget`，先逆序执行 `dropStatements`，再执行 `CREATE TABLE/VIRTUAL TABLE/INDEX/VIEW/TRIGGER IF NOT EXISTS`；完成后转入 `copying`（全空库直接转 `verifying`）。 |
-| 2. `db-migrator:copy-chunk` | 每片 `<= 100` 行且 `<= 256 KB` | 含单列/复合主键的表使用游标分页（`(pk1, pk2) > (?, ?)`）；无主键表按首列 `LIMIT/OFFSET` 推进；使用 `INSERT OR REPLACE` 保证队列重试幂等。 |
+| 2. `db-migrator:copy-chunk` | 每片 `<= 100` 行且 `<= 256 KB` | 含单列/复合主键的表使用游标分页（含可空主键 NULL 安全回退）；无主键表按首列 `LIMIT/OFFSET` 推进；使用 `ON CONFLICT ... DO UPDATE` / `DO NOTHING`（无主键或可空主键行保留 `rowid` 并使用 `INSERT OR IGNORE`）保证重试幂等且不触发 `ON DELETE CASCADE`。 |
 | 3. `db-migrator:verify` | 每次校验 8 张表（`VERIFY_TABLE_CHUNK = 8`） | 逐表比对源/目标行数；全部一致置为 `completed`，存在差异置为 `completed_with_warnings`。 |
 
 ### 存储复用

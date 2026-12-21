@@ -36,7 +36,7 @@ RIN_PLUGINS="openRin/plugin-db-migrator#main"
 
 ## Safety Guarantees
 
-- **Distinct physical database probe**: Writes a one-time probe key (`db_migrator.probe`) to the source DB and checks the target DB before starting, preventing accidental self-overwrite when two bindings point to the same physical D1 instance.
+- **Distinct physical database probe**: Writes a one-time probe key (`db_migrator.probe`) to the source DB and checks the target DB before starting, preventing accidental self-overwrite when two bindings point to the same physical D1 instance (skips the table probe gracefully if the source DB lacks `site_settings`).
 - **Foreign-key topological sorting & FTS5 support**: Skips `sqlite_*`, `_cf_*`, and FTS5 shadow tables; creates and populates parent tables before child tables via `PRAGMA foreign_key_list` (dropping in reverse on overwrite) and preserves explicit `rowid` for FTS5 virtual tables.
 - **Control-key exclusion**: Excludes `db_migrator.job` and `db_migrator.probe` when counting or copying `site_settings`.
 - **Bounded chunk budgets**: Copies at most **100 rows** and caps estimated payload at **256 KB** per queue message, staying safely inside Workers Free Tier and D1 limits.
@@ -76,7 +76,7 @@ Mounted at `/api/v1/admin/db-migrator`, guarded by `requirePermission("site:mana
 | Phase / Queue `type` | Chunk Size | Behavior |
 | --- | --- | --- |
 | 1. `db-migrator:prepare` | 8 DDL statements (`DDL_CHUNK_SIZE = 8`) | Runs `dropStatements` first if `overwriteTarget` is true, then applies normalized `CREATE ... IF NOT EXISTS` statements. Transitions to `copying` (or `verifying` for empty DBs). |
-| 2. `db-migrator:copy-chunk` | `<= 100` rows & `<= 256 KB` | Uses single- or composite-PK keyset pagination (`(pk1, pk2) > (?, ?)`) when primary keys are available, falling back to ordered `LIMIT/OFFSET` otherwise. Uses `INSERT OR REPLACE` for idempotent Queue retries. |
+| 2. `db-migrator:copy-chunk` | `<= 100` rows & `<= 256 KB` | Uses single- or composite-PK keyset pagination (with NULL-safe continuation/fallback for nullable PKs), falling back to ordered `LIMIT/OFFSET` otherwise. Uses `ON CONFLICT ... DO UPDATE` / `DO NOTHING` (and `INSERT OR IGNORE` with preserved `rowid` for keyless/nullable-PK rows) for idempotent retries without triggering `ON DELETE CASCADE`. |
 | 3. `db-migrator:verify` | 8 tables (`VERIFY_TABLE_CHUNK = 8`) | Compares source vs. target row counts per table; marks job `completed` on full match or `completed_with_warnings` if any drift occurred. |
 
 ### Storage Reuse

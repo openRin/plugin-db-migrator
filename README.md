@@ -5,8 +5,8 @@ Standalone D1-to-D1 region migration plugin for any [OpenRin](https://github.com
 ## Features
 
 - **Zero-App-Coupling Schema Introspection**: Dynamically discovers tables, indexes, views, triggers, foreign keys (`PRAGMA foreign_key_list`), `WITHOUT ROWID` tables, and FTS5 virtual tables from `sqlite_master`, automatically skipping `sqlite_*`, `_cf_*`, and FTS5 shadow tables.
-- **Physical Same-DB Guard**: Probes `site_settings` (`db_migrator.probe`) before starting to prevent accidentally migrating a D1 database onto itself under two binding names.
-- **Bounded Cloudflare Queue Pipeline**: Runs in three idempotent Queue phases (`db-migrator:prepare`, `db-migrator:copy-chunk`, `db-migrator:verify`) with 8 DDL statements per prepare batch, `<= 25` rows & `<= 256 KB` payload per copy chunk, and per-table row-count verification.
+- **Physical Same-DB Guard**: Probes `site_settings` (`db_migrator.probe`) before starting to prevent accidentally migrating a D1 database onto itself under two binding names (skips the table probe gracefully when the source DB lacks `site_settings`).
+- **Bounded Cloudflare Queue Pipeline**: Runs in three idempotent Queue phases (`db-migrator:prepare`, `db-migrator:copy-chunk`, `db-migrator:verify`) with 8 DDL statements per prepare batch, `<= 100` rows & `<= 256 KB` payload per copy chunk, cascade-safe `ON CONFLICT` upserts, and per-table row-count verification.
 - **Self-Contained Admin UI & 4-Locale I18N**: Built-in `en`, `zh-CN`, `zh-TW`, and `ja` translations for both admin UI and server errors, with live progress polling, overwrite protection, cancellation, and per-table verification breakdown.
 
 ## Preview
