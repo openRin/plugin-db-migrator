@@ -3,7 +3,18 @@ import { resolveAllD1Bindings } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
 import { DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, type DbMigrationJobDTO } from "./types.ts";
 
-const STALE_JOB_MS = 3 * 60 * 1000;
+function isMissingTableError(err: unknown): boolean {
+  return err instanceof Error && /no such table/i.test(err.message);
+}
+
+function safeParseJsonString(raw: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export function resolveDbByName(env: RinEnv, name: string): D1Database | null {
   return resolveAllD1Bindings(env).find((b) => b.bindingName === name)?.binding ?? null;
@@ -16,17 +27,7 @@ export async function readMigrationJob(db: D1Database): Promise<DbMigrationJobDT
       .bind(DB_MIGRATOR_JOB_KEY)
       .first<{ value_json?: string }>();
     if (!row?.value_json) return null;
-    const job = JSON.parse(row.value_json) as DbMigrationJobDTO;
-    if (job.status === "running" && Date.now() - Date.parse(job.updatedAt) > STALE_JOB_MS) {
-      return {
-        ...job,
-        status: "failed",
-        phase: "failed",
-        error: "Migration job timed out or was interrupted",
-        finishedAt: job.updatedAt,
-      };
-    }
-    return job;
+    return JSON.parse(row.value_json) as DbMigrationJobDTO;
   } catch {
     return null;
   }
@@ -55,14 +56,28 @@ export async function assertDistinctPhysicalDatabases(
   sourceDb: D1Database,
   targetDb: D1Database,
 ): Promise<void> {
+  if (sourceDb === targetDb) {
+    throw new AppError("BAD_REQUEST", 400, "dbMigrator.samePhysicalDatabase");
+  }
+
   const token = crypto.randomUUID();
   const nowIso = new Date().toISOString();
-  await sourceDb
-    .prepare(
-      "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
-    )
-    .bind(DB_MIGRATOR_PROBE_KEY, JSON.stringify(token), nowIso)
-    .run();
+  let inserted = false;
+
+  try {
+    await sourceDb
+      .prepare(
+        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
+      )
+      .bind(DB_MIGRATOR_PROBE_KEY, JSON.stringify(token), nowIso)
+      .run();
+    inserted = true;
+  } catch (err) {
+    if (isMissingTableError(err)) {
+      return;
+    }
+    throw err;
+  }
 
   try {
     const targetHit = await targetDb
@@ -70,15 +85,17 @@ export async function assertDistinctPhysicalDatabases(
       .bind(DB_MIGRATOR_PROBE_KEY)
       .first<{ value_json?: string }>()
       .catch(() => null);
-    if (targetHit?.value_json && JSON.parse(targetHit.value_json) === token) {
+    if (targetHit?.value_json && safeParseJsonString(targetHit.value_json) === token) {
       throw new AppError("BAD_REQUEST", 400, "dbMigrator.samePhysicalDatabase");
     }
   } finally {
-    await sourceDb
-      .prepare("DELETE FROM site_settings WHERE key = ?")
-      .bind(DB_MIGRATOR_PROBE_KEY)
-      .run()
-      .catch(() => {});
+    if (inserted) {
+      await sourceDb
+        .prepare("DELETE FROM site_settings WHERE key = ?")
+        .bind(DB_MIGRATOR_PROBE_KEY)
+        .run()
+        .catch(() => {});
+    }
   }
 }
 
@@ -99,6 +116,7 @@ export function estimateRowBytes(row: Record<string, unknown>): number {
   for (const val of Object.values(row)) {
     if (typeof val === "string") total += val.length * 2;
     else if (val instanceof ArrayBuffer) total += val.byteLength;
+    else if (ArrayBuffer.isView(val)) total += val.byteLength;
     else total += 16;
   }
   return total;

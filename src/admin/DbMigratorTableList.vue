@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { RinBadge, RinButton, RinColumn, RinRow } from "@openrin/ui";
 import { ChevronDown, ChevronRight } from "lucide-vue-next";
-import { ref } from "vue";
+import { ref, useId } from "vue";
 import type { DbMigrationTableProgress } from "../server/types.ts";
 import { useDbMigratorI18n } from "./use-db-migrator-i18n.ts";
 
@@ -11,18 +11,26 @@ defineProps<{
 
 const { t } = useDbMigratorI18n();
 const expanded = ref(false);
+const panelId = useId();
 </script>
 
 <template>
   <RinColumn :gap="2">
     <RinRow align="center">
-      <RinButton type="button" variant="ghost" size="sm" @click="expanded = !expanded">
-        <component :is="expanded ? ChevronDown : ChevronRight" :size="14" />
+      <RinButton
+        type="button"
+        variant="ghost"
+        size="sm"
+        :aria-expanded="expanded"
+        :aria-controls="expanded ? panelId : undefined"
+        @click="expanded = !expanded"
+      >
+        <component :is="expanded ? ChevronDown : ChevronRight" :size="14" aria-hidden="true" />
         <span>{{ t("toggleTables", { count: tables.length }) }}</span>
       </RinButton>
     </RinRow>
 
-    <div v-if="expanded" class="dbm-table-wrap">
+    <div v-if="expanded" :id="panelId" class="dbm-table-wrap">
       <table class="dbm-table">
         <thead>
           <tr>
@@ -72,8 +80,6 @@ const expanded = ref(false);
 </template>
 
 <style scoped lang="less">
-@import (reference) "@openrin/ui/styles/tokens.less";
-
 .dbm-table-wrap {
   width: 100%;
   overflow-x: auto;

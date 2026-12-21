@@ -301,8 +301,10 @@ describe("SQL batching, drop introspection, and composite-PK keyset copy", () =>
     expect(compSelects.some((q) => /\bOFFSET\b/i.test(q.sql))).toBe(false);
     expect(compSelects.some((q) => /\("tenant", "seq"\) > \(\?, \?\)/.test(q.sql))).toBe(true);
 
-    // All INSERT OR REPLACE statements respect D1 <=99 bind limit and pack multiple rows
-    const kvInserts = targetSpy.queries.filter((q) => /INSERT OR REPLACE INTO "kv_comp"/i.test(q.sql));
+    // All upsert statements respect D1 <=99 bind limit and pack multiple rows without cascade-deleting INSERT OR REPLACE
+    const kvInserts = targetSpy.queries.filter((q) =>
+      /INSERT INTO "kv_comp".*ON CONFLICT/i.test(q.sql),
+    );
     expect(kvInserts.length).toBeLessThan(20); // 250 rows / 24 rows-per-stmt across 3 chunks = 12 stmts
     for (const stmt of kvInserts) {
       expect(stmt.args.length).toBeLessThanOrEqual(99);
