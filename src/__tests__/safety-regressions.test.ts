@@ -374,4 +374,19 @@ describe("db-migrator safety regressions", () => {
     expect(listSrc).not.toMatch(/border-left|border-inline-start/i);
     expect(pageSrc).not.toMatch(/border-left|border-inline-start/i);
   });
+
+  test("assertDistinctPhysicalDatabases detects aliased DBs via temp table probe when site_settings is absent", async () => {
+    const sharedSqlite = new Database(":memory:");
+    sharedSqlite.exec("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);");
+    const aliasA = createTestD1(sharedSqlite);
+    const aliasB = createTestD1(sharedSqlite);
+
+    await expect(assertDistinctPhysicalDatabases(aliasA, aliasB)).rejects.toThrow();
+    const leftover = sharedSqlite
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '__rin_migrator_probe_%'",
+      )
+      .all();
+    expect(leftover).toEqual([]);
+  });
 });
