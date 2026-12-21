@@ -7,10 +7,10 @@ export type DbMigratorShortKey = keyof typeof DB_MIGRATOR_EN;
 export type DbMigratorFullKey = `plugin.dbMigrator.${DbMigratorShortKey}`;
 export type DbMigratorI18nKey = DbMigratorShortKey | DbMigratorFullKey;
 
-type ExactKeyParity<
-  Ref extends Record<string, string>,
-  Target extends Record<string, string>,
-> = [Exclude<keyof Ref, keyof Target>, Exclude<keyof Target, keyof Ref>] extends [never, never]
+type ExactKeyParity<Ref extends Record<string, string>, Target extends Record<string, string>> = [
+  Exclude<keyof Ref, keyof Target>,
+  Exclude<keyof Target, keyof Ref>,
+] extends [never, never]
   ? true
   : {
       readonly missing: Exclude<keyof Ref, keyof Target>;

@@ -6,7 +6,10 @@ interface SqliteMasterRow {
   tbl_name: string;
   sql: string | null;
 }
-interface TableInfoRow { name: string; pk?: number; }
+interface TableInfoRow {
+  name: string;
+  pk?: number;
+}
 interface ParsedSchemaObjects {
   objects: SqliteMasterRow[];
   virtualFtsNames: Set<string>;
@@ -178,10 +181,22 @@ async function fetchSchemaObjects(db: D1Database): Promise<ParsedSchemaObjects> 
     return Boolean(match && virtualFtsNames.has(name.slice(0, match.index)));
   };
   const tableObjects = objects.filter((o) => o.type === "table" && !isShadowTable(o.name));
-  const regularTableNames = tableObjects.filter((o) => !virtualFtsNames.has(o.name)).map((o) => o.name);
-  const virtualTableNames = tableObjects.filter((o) => virtualFtsNames.has(o.name)).map((o) => o.name).sort();
+  const regularTableNames = tableObjects
+    .filter((o) => !virtualFtsNames.has(o.name))
+    .map((o) => o.name);
+  const virtualTableNames = tableObjects
+    .filter((o) => virtualFtsNames.has(o.name))
+    .map((o) => o.name)
+    .sort();
   const tableSqlByName = new Map(tableObjects.map((o) => [o.name, o.sql!]));
-  return { objects, virtualFtsNames, regularTableNames, virtualTableNames, tableSqlByName, isShadowTable };
+  return {
+    objects,
+    virtualFtsNames,
+    regularTableNames,
+    virtualTableNames,
+    tableSqlByName,
+    isShadowTable,
+  };
 }
 
 function parseFkDeps(
@@ -209,18 +224,25 @@ function buildDropStatements(
     if (obj.type === "view") stmts.push(`DROP VIEW IF EXISTS ${quoteIdent(obj.name)}`);
     else if (obj.type === "trigger") stmts.push(`DROP TRIGGER IF EXISTS ${quoteIdent(obj.name)}`);
   }
-  for (const tbl of [...virtualTableNames].reverse()) stmts.push(`DROP TABLE IF EXISTS ${quoteIdent(tbl)}`);
-  for (const tbl of [...orderedRegular].reverse()) stmts.push(`DROP TABLE IF EXISTS ${quoteIdent(tbl)}`);
+  for (const tbl of [...virtualTableNames].reverse())
+    stmts.push(`DROP TABLE IF EXISTS ${quoteIdent(tbl)}`);
+  for (const tbl of [...orderedRegular].reverse())
+    stmts.push(`DROP TABLE IF EXISTS ${quoteIdent(tbl)}`);
   return stmts;
 }
 
 export async function introspectDropStatements(db: D1Database): Promise<string[]> {
   const { objects, regularTableNames, virtualTableNames } = await fetchSchemaObjects(db);
-  const fkBatch = regularTableNames.length > 0
-    ? await db.batch<{ table?: string }>(
-        regularTableNames.map((tbl) => db.prepare(`PRAGMA foreign_key_list(${quoteIdent(tbl)})`)),
-      ).catch(() => null)
-    : null;
+  const fkBatch =
+    regularTableNames.length > 0
+      ? await db
+          .batch<{ table?: string }>(
+            regularTableNames.map((tbl) =>
+              db.prepare(`PRAGMA foreign_key_list(${quoteIdent(tbl)})`),
+            ),
+          )
+          .catch(() => null)
+      : null;
   const orderedRegular = topoSortTables(regularTableNames, parseFkDeps(regularTableNames, fkBatch));
   return buildDropStatements(objects, virtualTableNames, orderedRegular);
 }
@@ -233,8 +255,14 @@ export interface IntrospectedDatabase {
 }
 
 export async function introspectDatabase(db: D1Database): Promise<IntrospectedDatabase> {
-  const { objects, virtualFtsNames, regularTableNames, virtualTableNames, tableSqlByName, isShadowTable } =
-    await fetchSchemaObjects(db);
+  const {
+    objects,
+    virtualFtsNames,
+    regularTableNames,
+    virtualTableNames,
+    tableSqlByName,
+    isShadowTable,
+  } = await fetchSchemaObjects(db);
   const allTableNames = [...regularTableNames, ...virtualTableNames];
   const fkCount = regularTableNames.length;
   const allCount = allTableNames.length;
@@ -250,7 +278,10 @@ export async function introspectDatabase(db: D1Database): Promise<IntrospectedDa
   }
 
   const fkResults = batchResults.slice(0, fkCount) as D1Result<{ table?: string }>[];
-  const orderedRegular = topoSortTables(regularTableNames, parseFkDeps(regularTableNames, fkResults));
+  const orderedRegular = topoSortTables(
+    regularTableNames,
+    parseFkDeps(regularTableNames, fkResults),
+  );
   const orderedAllTables = [...orderedRegular, ...virtualTableNames];
 
   const metaByTable = new Map<string, DbMigrationTablePlan>();

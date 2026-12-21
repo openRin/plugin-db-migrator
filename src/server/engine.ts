@@ -13,10 +13,7 @@ import {
 } from "./engine-job.ts";
 import { handlePrepareTask } from "./engine-prepare.ts";
 import { countTableRows, prepareCountTableRows } from "./schema.ts";
-import {
-  TASK_COPY_CHUNK,
-  TASK_VERIFY,
-} from "./types.ts";
+import { TASK_COPY_CHUNK, TASK_VERIFY } from "./types.ts";
 
 export {
   assertDistinctPhysicalDatabases,
@@ -113,10 +110,21 @@ export async function handleCopyChunkTask(
       const nextLastRowId = table.hasRowId ? Number(lastRow.__rin_rowid ?? lastRowId) : 0;
       const nextOffset = table.hasRowId ? 0 : offset + selectedRows.length;
       const nextLastPkValues = useKeysetPk ? pkCols.map((c) => lastRow[c] ?? null) : null;
-      await writeMigrationJob(env.DB, { ...job, tables: updatedTables, copiedRows, updatedAt: nowIso });
+      await writeMigrationJob(env.DB, {
+        ...job,
+        tables: updatedTables,
+        copiedRows,
+        updatedAt: nowIso,
+      });
       await enqueueTask(env, {
         type: TASK_COPY_CHUNK,
-        data: { jobId: job.id, tableIndex, lastRowId: nextLastRowId, offset: nextOffset, lastPkValues: nextLastPkValues },
+        data: {
+          jobId: job.id,
+          tableIndex,
+          lastRowId: nextLastRowId,
+          offset: nextOffset,
+          lastPkValues: nextLastPkValues,
+        },
       });
       return;
     }
@@ -124,7 +132,12 @@ export async function handleCopyChunkTask(
     let nextIdx = tableIndex + 1;
     while (nextIdx < updatedTables.length && updatedTables[nextIdx]!.sourceRows === 0) nextIdx += 1;
     if (nextIdx < updatedTables.length) {
-      await writeMigrationJob(env.DB, { ...job, tables: updatedTables, copiedRows, updatedAt: nowIso });
+      await writeMigrationJob(env.DB, {
+        ...job,
+        tables: updatedTables,
+        copiedRows,
+        updatedAt: nowIso,
+      });
       await enqueueTask(env, {
         type: TASK_COPY_CHUNK,
         data: { jobId: job.id, tableIndex: nextIdx, lastRowId: 0, offset: 0, lastPkValues: null },
@@ -132,7 +145,13 @@ export async function handleCopyChunkTask(
       return;
     }
 
-    await writeMigrationJob(env.DB, { ...job, phase: "verifying", tables: updatedTables, copiedRows, updatedAt: nowIso });
+    await writeMigrationJob(env.DB, {
+      ...job,
+      phase: "verifying",
+      tables: updatedTables,
+      copiedRows,
+      updatedAt: nowIso,
+    });
     await enqueueTask(env, { type: TASK_VERIFY, data: { jobId: job.id, tableIndex: 0 } });
   } catch (err) {
     if (isFinalAttempt) {

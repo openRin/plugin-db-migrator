@@ -5,7 +5,6 @@ import { resolve } from "node:path";
 import { Router } from "@openrin/contracts/router";
 import type { RinEnv, ServerEnv } from "@openrin/server";
 import { handleAppError } from "@openrin/server/errors";
-import { buildCopyStatements, buildSelectChunkQuery } from "../server/engine-copy.ts";
 import {
   assertDistinctPhysicalDatabases,
   handleCopyChunkTask,
@@ -13,8 +12,13 @@ import {
   readMigrationJob,
   writeMigrationJob,
 } from "../server/engine.ts";
+import { buildCopyStatements, buildSelectChunkQuery } from "../server/engine-copy.ts";
 import { createDbMigratorRoutes } from "../server/routes.ts";
-import { type DbMigrationJobDTO, type DbMigrationTablePlan, TASK_COPY_CHUNK } from "../server/types.ts";
+import {
+  type DbMigrationJobDTO,
+  type DbMigrationTablePlan,
+  TASK_COPY_CHUNK,
+} from "../server/types.ts";
 import { createMockTaskQueue, createTestD1 } from "./test-helpers.ts";
 
 function createSiteSettingsTable(sqlite: Database): void {
@@ -47,7 +51,9 @@ describe("db-migrator safety regressions", () => {
     const sourceWithSettings = new Database(":memory:");
     createSiteSettingsTable(sourceWithSettings);
     target
-      .prepare("INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)")
+      .prepare(
+        "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
+      )
       .run("db_migrator.probe", "{invalid-json", "2026-01-01T00:00:00.000Z");
     await expect(
       assertDistinctPhysicalDatabases(createTestD1(sourceWithSettings), targetD1),
@@ -135,7 +141,9 @@ describe("db-migrator safety regressions", () => {
       createSiteSettingsTable(primarySqlite);
       primarySqlite.exec("CREATE TABLE site_settings_backup (key TEXT PRIMARY KEY);");
       primarySqlite
-        .prepare("INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)")
+        .prepare(
+          "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
+        )
         .run("stale.key", JSON.stringify("old"), "2026-01-01T00:00:00.000Z");
 
       const primaryD1 = createTestD1(primarySqlite);
@@ -190,7 +198,9 @@ describe("db-migrator safety regressions", () => {
       ).toBeNull();
       expect(
         primarySqlite
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'site_settings_backup'")
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'site_settings_backup'",
+          )
           .get(),
       ).toBeNull();
     }
@@ -221,18 +231,14 @@ describe("db-migrator safety regressions", () => {
       isVirtualFts: false,
       sourceRows: 1,
     };
-    const parentStmts = buildCopyStatements(
-      targetD1,
-      parentPlan,
-      [{ id: 1, name: "Retried" }],
-      99,
-    );
+    const parentStmts = buildCopyStatements(targetD1, parentPlan, [{ id: 1, name: "Retried" }], 99);
     await targetD1.batch(parentStmts);
     expect(
       (targetSqlite.prepare("SELECT COUNT(*) AS cnt FROM children").get() as { cnt: number }).cnt,
     ).toBe(1);
     expect(
-      (targetSqlite.prepare("SELECT name FROM parents WHERE id = 1").get() as { name: string }).name,
+      (targetSqlite.prepare("SELECT name FROM parents WHERE id = 1").get() as { name: string })
+        .name,
     ).toBe("Retried");
 
     const junctionPlan: DbMigrationTablePlan = {
@@ -260,9 +266,9 @@ describe("db-migrator safety regressions", () => {
     const noPkRows = [{ __rin_rowid: 7, x: "alpha", y: 42 }];
     await targetD1.batch(buildCopyStatements(targetD1, noPkPlan, noPkRows, 99));
     await targetD1.batch(buildCopyStatements(targetD1, noPkPlan, noPkRows, 99));
-    expect(
-      targetSqlite.prepare("SELECT rowid, x, y FROM no_pk").all(),
-    ).toEqual([{ rowid: 7, x: "alpha", y: 42 }]);
+    expect(targetSqlite.prepare("SELECT rowid, x, y FROM no_pk").all()).toEqual([
+      { rowid: 7, x: "alpha", y: 42 },
+    ]);
   });
 
   test("nullable PK keyset cursor continues cleanly without skipping rows on leading or trailing NULLs", async () => {
@@ -305,7 +311,9 @@ describe("db-migrator safety regressions", () => {
     const controlSqlite = new Database(":memory:");
     createSiteSettingsTable(controlSqlite);
     const targetSqlite = new Database(":memory:");
-    targetSqlite.exec("CREATE TABLE nullable_comp (k1 TEXT, k2 INTEGER, val TEXT, PRIMARY KEY (k1, k2));");
+    targetSqlite.exec(
+      "CREATE TABLE nullable_comp (k1 TEXT, k2 INTEGER, val TEXT, PRIMARY KEY (k1, k2));",
+    );
     const queue = createMockTaskQueue();
     const controlD1 = createTestD1(controlSqlite);
     const env = {
@@ -337,14 +345,20 @@ describe("db-migrator safety regressions", () => {
     // Replay the exact same chunk to assert idempotency with NULL PKs
     await handleCopyChunkTask(env, { jobId: "null-pk-job", tableIndex: 0, lastRowId: 0 }, true);
     expect(
-      (targetSqlite.prepare("SELECT COUNT(*) AS cnt FROM nullable_comp").get() as { cnt: number }).cnt,
+      (targetSqlite.prepare("SELECT COUNT(*) AS cnt FROM nullable_comp").get() as { cnt: number })
+        .cnt,
     ).toBe(6);
-    expect(queue.messages.some((m) => (m.body as { type: string }).type !== TASK_COPY_CHUNK)).toBe(true);
+    expect(queue.messages.some((m) => (m.body as { type: string }).type !== TASK_COPY_CHUNK)).toBe(
+      true,
+    );
   });
 
   test("UI adheres to first-screen rule (cutover in top-toolbar dialog) and table toggle exposes aria-expanded", () => {
     const pageSrc = readFileSync(resolve(import.meta.dir, "../admin/DbMigratorPage.vue"), "utf8");
-    const listSrc = readFileSync(resolve(import.meta.dir, "../admin/DbMigratorTableList.vue"), "utf8");
+    const listSrc = readFileSync(
+      resolve(import.meta.dir, "../admin/DbMigratorTableList.vue"),
+      "utf8",
+    );
 
     expect(pageSrc).toContain("RinDialog");
     expect(pageSrc).toContain('aria-haspopup="dialog"');

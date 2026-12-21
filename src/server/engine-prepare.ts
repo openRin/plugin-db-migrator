@@ -154,7 +154,13 @@ export async function handlePrepareTask(
 
     await enqueueTask(env, {
       type: TASK_COPY_CHUNK,
-      data: { jobId: job.id, tableIndex: firstNonEmptyIdx, lastRowId: 0, offset: 0, lastPkValues: null },
+      data: {
+        jobId: job.id,
+        tableIndex: firstNonEmptyIdx,
+        lastRowId: 0,
+        offset: 0,
+        lastPkValues: null,
+      },
     });
   } catch (err) {
     if (isFinalAttempt) {

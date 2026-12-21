@@ -16,9 +16,11 @@ interface RecordedSql {
   viaBatch: boolean;
 }
 
-function createSpyD1(
-  sqlite: Database,
-): { db: D1Database; queries: RecordedSql[]; batchSizes: number[] } {
+function createSpyD1(sqlite: Database): {
+  db: D1Database;
+  queries: RecordedSql[];
+  batchSizes: number[];
+} {
   const queries: RecordedSql[] = [];
   const batchSizes: number[] = [];
 
@@ -34,7 +36,11 @@ function createSpyD1(
       },
       async all<T = Record<string, unknown>>() {
         queries.push({ sql, args, viaBatch: false });
-        return { results: sqlite.prepare(sql).all(...(args as never[])) as T[], success: true, meta: {} };
+        return {
+          results: sqlite.prepare(sql).all(...(args as never[])) as T[],
+          success: true,
+          meta: {},
+        };
       },
       async run() {
         queries.push({ sql, args, viaBatch: false });
@@ -44,7 +50,11 @@ function createSpyD1(
       _execBatch() {
         queries.push({ sql, args, viaBatch: true });
         if (isQuery) {
-          return { results: sqlite.prepare(sql).all(...(args as never[])), success: true, meta: {} };
+          return {
+            results: sqlite.prepare(sql).all(...(args as never[])),
+            success: true,
+            meta: {},
+          };
         }
         sqlite.prepare(sql).run(...(args as never[]));
         return { results: [], success: true, meta: {} };
@@ -181,7 +191,9 @@ describe("SQL batching, drop introspection, and composite-PK keyset copy", () =>
     const targetSqlite = new Database(":memory:");
     createSiteSettingsTable(sourceSqlite);
     createSiteSettingsTable(targetSqlite);
-    sourceSqlite.exec("CREATE TABLE t1 (id INTEGER PRIMARY KEY); CREATE TABLE t2 (id INTEGER PRIMARY KEY);");
+    sourceSqlite.exec(
+      "CREATE TABLE t1 (id INTEGER PRIMARY KEY); CREATE TABLE t2 (id INTEGER PRIMARY KEY);",
+    );
     targetSqlite.exec("CREATE TABLE t1 (id INTEGER PRIMARY KEY);");
     sourceSqlite.exec("INSERT INTO t1 VALUES (1), (2); INSERT INTO t2 VALUES (1);");
     targetSqlite.exec("INSERT INTO t1 VALUES (1), (2);");
@@ -204,8 +216,26 @@ describe("SQL batching, drop introspection, and composite-PK keyset copy", () =>
       ddlStatements: [],
       dropStatements: [],
       tables: [
-        { name: "t1", columns: ["id"], hasRowId: true, isVirtualFts: false, sourceRows: 2, copiedRows: 2, targetRows: null, verified: false },
-        { name: "t2", columns: ["id"], hasRowId: true, isVirtualFts: false, sourceRows: 1, copiedRows: 1, targetRows: null, verified: false },
+        {
+          name: "t1",
+          columns: ["id"],
+          hasRowId: true,
+          isVirtualFts: false,
+          sourceRows: 2,
+          copiedRows: 2,
+          targetRows: null,
+          verified: false,
+        },
+        {
+          name: "t2",
+          columns: ["id"],
+          hasRowId: true,
+          isVirtualFts: false,
+          sourceRows: 1,
+          copiedRows: 1,
+          targetRows: null,
+          verified: false,
+        },
       ],
       error: null,
       startedAt: now,
@@ -223,8 +253,16 @@ describe("SQL batching, drop introspection, and composite-PK keyset copy", () =>
     expect(targetSpy.batchSizes).toEqual([2]);
     const afterFallback = await readMigrationJob(sourceSpy.db);
     expect(afterFallback?.status).toBe("completed_with_warnings");
-    expect(afterFallback?.tables[0]).toMatchObject({ sourceRows: 2, targetRows: 2, verified: true });
-    expect(afterFallback?.tables[1]).toMatchObject({ sourceRows: 1, targetRows: -1, verified: false });
+    expect(afterFallback?.tables[0]).toMatchObject({
+      sourceRows: 2,
+      targetRows: 2,
+      verified: true,
+    });
+    expect(afterFallback?.tables[1]).toMatchObject({
+      sourceRows: 1,
+      targetRows: -1,
+      verified: false,
+    });
 
     // Case B: both DBs healthy -> single batch per DB, zero per-table COUNT(*) calls
     targetSqlite.exec("CREATE TABLE t2 (id INTEGER PRIMARY KEY); INSERT INTO t2 VALUES (1);");
@@ -237,8 +275,12 @@ describe("SQL batching, drop introspection, and composite-PK keyset copy", () =>
 
     expect(sourceSpy.batchSizes).toEqual([2]);
     expect(targetSpy.batchSizes).toEqual([2]);
-    expect(sourceSpy.queries.filter((q) => /COUNT\(\*\)/i.test(q.sql) && !q.viaBatch)).toHaveLength(0);
-    expect(targetSpy.queries.filter((q) => /COUNT\(\*\)/i.test(q.sql) && !q.viaBatch)).toHaveLength(0);
+    expect(sourceSpy.queries.filter((q) => /COUNT\(\*\)/i.test(q.sql) && !q.viaBatch)).toHaveLength(
+      0,
+    );
+    expect(targetSpy.queries.filter((q) => /COUNT\(\*\)/i.test(q.sql) && !q.viaBatch)).toHaveLength(
+      0,
+    );
     const afterOk = await readMigrationJob(sourceSpy.db);
     expect(afterOk?.status).toBe("completed");
     expect(afterOk?.tables.every((t) => t.verified)).toBe(true);
