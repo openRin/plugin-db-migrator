@@ -3,7 +3,6 @@ import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
 import { resolveAllD1Bindings, resolveTaskQueue } from "@openrin/server/bindings";
-import { cacheScopeMiddleware } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { enqueueTask, requireTaskQueue } from "@openrin/server/task-queue";
 import {
@@ -25,7 +24,6 @@ import {
 export function createDbMigratorRoutes() {
   registerDbMigratorServerErrors();
   const app = new Router<ServerEnv>();
-  app.use("*", cacheScopeMiddleware("none"));
   app.use("*", requirePermission("site:manage"));
 
   app.get("/status", async (c) => {
