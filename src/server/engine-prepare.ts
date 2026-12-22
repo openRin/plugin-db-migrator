@@ -10,7 +10,6 @@ import {
 } from "./engine-job.ts";
 import {
   DB_MIGRATOR_JOB_KEY,
-  DB_MIGRATOR_PROBE_KEY,
   type DbMigrationJobDTO,
   TASK_COPY_CHUNK,
   TASK_PREPARE,
@@ -124,9 +123,7 @@ export async function handlePrepareTask(
 
     if (!hasMorePrepare && plan.clearSiteSettingsAtEnd) {
       stmts.push(
-        targetDb
-          .prepare('DELETE FROM "site_settings" WHERE key NOT IN (?, ?)')
-          .bind(DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY),
+        targetDb.prepare('DELETE FROM "site_settings" WHERE key != ?').bind(DB_MIGRATOR_JOB_KEY),
       );
       stmts.push(prepareWriteMigrationJob(targetDb, nextJob));
       persistedJobInBatch = true;

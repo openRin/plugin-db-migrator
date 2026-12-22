@@ -1,20 +1,7 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveAllD1Bindings } from "@openrin/server/bindings";
 import { AppError } from "@openrin/server/errors";
-import { DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, type DbMigrationJobDTO } from "./types.ts";
-
-function isMissingTableError(err: unknown): boolean {
-  return err instanceof Error && /no such table/i.test(err.message);
-}
-
-function safeParseJsonString(raw: string): string | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return typeof parsed === "string" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
+import { DB_MIGRATOR_JOB_KEY, type DbMigrationJobDTO } from "./types.ts";
 
 export function resolveDbByName(env: RinEnv, name: string): D1Database | null {
   return resolveAllD1Bindings(env).find((b) => b.bindingName === name)?.binding ?? null;
@@ -60,61 +47,25 @@ export async function assertDistinctPhysicalDatabases(
     throw new AppError("BAD_REQUEST", 400, "dbMigrator.samePhysicalDatabase");
   }
 
-  const token = crypto.randomUUID();
-  const nowIso = new Date().toISOString();
-  let inserted = false;
-  let probeTableName = "";
-
+  const probeTableName = `__rin_migrator_probe_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  let created = false;
   try {
-    await sourceDb
-      .prepare(
-        "INSERT OR REPLACE INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, ?, 0, ?)",
-      )
-      .bind(DB_MIGRATOR_PROBE_KEY, JSON.stringify(token), nowIso)
-      .run();
-    inserted = true;
-  } catch (err) {
-    if (isMissingTableError(err)) {
-      probeTableName = `__rin_migrator_probe_${token.replace(/-/g, "").slice(0, 16)}`;
-      try {
-        await sourceDb.prepare(`CREATE TABLE "${probeTableName}" (id INTEGER PRIMARY KEY)`).run();
-        const hit = await targetDb
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1")
-          .bind(probeTableName)
-          .first<{ name?: string }>();
-        if (hit?.name === probeTableName) {
-          throw new AppError("BAD_REQUEST", 400, "dbMigrator.samePhysicalDatabase");
-        }
-      } finally {
-        await sourceDb
-          .prepare(`DROP TABLE IF EXISTS "${probeTableName}"`)
-          .run()
-          .catch((dropErr) => {
-            console.warn("[db-migrator] Failed to drop alias probe table:", dropErr);
-          });
-      }
-      return;
-    }
-    throw err;
-  }
-
-  try {
-    const targetHit = await targetDb
-      .prepare("SELECT value_json FROM site_settings WHERE key = ? LIMIT 1")
-      .bind(DB_MIGRATOR_PROBE_KEY)
-      .first<{ value_json?: string }>()
-      .catch(() => null);
-    if (targetHit?.value_json && safeParseJsonString(targetHit.value_json) === token) {
+    await sourceDb.prepare(`CREATE TABLE "${probeTableName}" (id INTEGER PRIMARY KEY)`).run();
+    created = true;
+    const hit = await targetDb
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1")
+      .bind(probeTableName)
+      .first<{ name?: string }>();
+    if (hit?.name === probeTableName) {
       throw new AppError("BAD_REQUEST", 400, "dbMigrator.samePhysicalDatabase");
     }
   } finally {
-    if (inserted) {
+    if (created) {
       await sourceDb
-        .prepare("DELETE FROM site_settings WHERE key = ?")
-        .bind(DB_MIGRATOR_PROBE_KEY)
+        .prepare(`DROP TABLE IF EXISTS "${probeTableName}"`)
         .run()
-        .catch((delErr) => {
-          console.warn("[db-migrator] Failed to clean up alias probe row:", delErr);
+        .catch((dropErr) => {
+          console.warn("[db-migrator] Failed to drop alias probe table:", dropErr);
         });
     }
   }

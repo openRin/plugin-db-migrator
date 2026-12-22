@@ -1,4 +1,4 @@
-import { DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, type DbMigrationTablePlan } from "./types.ts";
+import { DB_MIGRATOR_JOB_KEY, type DbMigrationTablePlan } from "./types.ts";
 
 interface SqliteMasterRow {
   type: "table" | "index" | "view" | "trigger";
@@ -117,8 +117,8 @@ function topoSortTables(
 export function prepareCountTableRows(db: D1Database, tableName: string): D1PreparedStatement {
   if (tableName === "site_settings") {
     return db
-      .prepare("SELECT COUNT(*) AS cnt FROM site_settings WHERE key NOT IN (?, ?)")
-      .bind(DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY);
+      .prepare("SELECT COUNT(*) AS cnt FROM site_settings WHERE key != ?")
+      .bind(DB_MIGRATOR_JOB_KEY);
   }
   return db.prepare(`SELECT COUNT(*) AS cnt FROM ${quoteIdent(tableName)}`);
 }
