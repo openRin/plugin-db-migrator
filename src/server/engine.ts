@@ -54,13 +54,24 @@ export async function handleCopyChunkTask(
 
     const nowIso = new Date().toISOString();
     if (tableIndex >= job.tables.length) {
-      await writeMigrationJob(env.DB, { ...job, phase: "verifying", updatedAt: nowIso });
+      if (job.ddlStatements.length > 0) {
+        const trigStmts = job.ddlStatements.map((sql) => targetDb.prepare(sql));
+        if (trigStmts.length === 1) await trigStmts[0]!.run();
+        else await targetDb.batch(trigStmts);
+      }
+      await writeMigrationJob(env.DB, {
+        ...job,
+        phase: "verifying",
+        ddlStatements: [],
+        updatedAt: nowIso,
+      });
       await enqueueTask(env, { type: TASK_VERIFY, data: { jobId: job.id, tableIndex: 0 } });
       return;
     }
 
     const table = job.tables[tableIndex]!;
-    const lastRowId = Math.max(0, Number(data.lastRowId ?? 0));
+    const lastRowId =
+      typeof data.lastRowId === "number" && Number.isFinite(data.lastRowId) ? data.lastRowId : null;
     const offset = Math.max(0, Number(data.offset ?? 0));
     const pkCols = table.pkColumns ?? [];
     const useKeysetPk = !table.hasRowId && pkCols.length > 0;
@@ -107,7 +118,11 @@ export async function handleCopyChunkTask(
 
     if (!hitEndOfTable && selectedRows.length > 0) {
       const lastRow = selectedRows[selectedRows.length - 1]!;
-      const nextLastRowId = table.hasRowId ? Number(lastRow.__rin_rowid ?? lastRowId) : 0;
+      const nextLastRowId = table.hasRowId
+        ? typeof lastRow.__rin_rowid === "number" || typeof lastRow.__rin_rowid === "string"
+          ? Number(lastRow.__rin_rowid)
+          : lastRowId
+        : null;
       const nextOffset = table.hasRowId ? 0 : offset + selectedRows.length;
       const nextLastPkValues = useKeysetPk ? pkCols.map((c) => lastRow[c] ?? null) : null;
       await writeMigrationJob(env.DB, {
@@ -140,14 +155,27 @@ export async function handleCopyChunkTask(
       });
       await enqueueTask(env, {
         type: TASK_COPY_CHUNK,
-        data: { jobId: job.id, tableIndex: nextIdx, lastRowId: 0, offset: 0, lastPkValues: null },
+        data: {
+          jobId: job.id,
+          tableIndex: nextIdx,
+          lastRowId: null,
+          offset: 0,
+          lastPkValues: null,
+        },
       });
       return;
+    }
+
+    if (job.ddlStatements.length > 0) {
+      const trigStmts = job.ddlStatements.map((sql) => targetDb.prepare(sql));
+      if (trigStmts.length === 1) await trigStmts[0]!.run();
+      else await targetDb.batch(trigStmts);
     }
 
     await writeMigrationJob(env.DB, {
       ...job,
       phase: "verifying",
+      ddlStatements: [],
       tables: updatedTables,
       copiedRows,
       updatedAt: nowIso,
