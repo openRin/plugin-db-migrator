@@ -22,23 +22,45 @@ const DROP_SITE_SETTINGS_RE =
 const CREATE_SITE_SETTINGS_RE =
   /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"site_settings"|`site_settings`|\[site_settings\]|site_settings\b)(?=\s|\(|$)/i;
 
+const CREATE_TRIGGER_RE = /^CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b/i;
+
 interface PreparePlan {
   allSteps: string[];
+  triggerStatements: string[];
   recreateSiteSettingsInline: boolean;
   clearSiteSettingsAtEnd: boolean;
 }
 
+function splitTriggerStatements(ddl: readonly string[]): {
+  nonTriggerDdl: string[];
+  triggerStatements: string[];
+} {
+  const nonTriggerDdl: string[] = [];
+  const triggerStatements: string[] = [];
+  for (const sql of ddl) {
+    if (CREATE_TRIGGER_RE.test(sql.trim())) {
+      triggerStatements.push(sql);
+    } else {
+      nonTriggerDdl.push(sql);
+    }
+  }
+  return { nonTriggerDdl, triggerStatements };
+}
+
 function buildPreparePlan(job: DbMigrationJobDTO, isPrimaryTarget: boolean): PreparePlan {
+  const { nonTriggerDdl, triggerStatements } = splitTriggerStatements(job.ddlStatements);
   if (!job.overwriteTarget) {
     return {
-      allSteps: job.ddlStatements,
+      allSteps: nonTriggerDdl,
+      triggerStatements,
       recreateSiteSettingsInline: false,
       clearSiteSettingsAtEnd: false,
     };
   }
   if (!isPrimaryTarget) {
     return {
-      allSteps: [...job.dropStatements, ...job.ddlStatements],
+      allSteps: [...job.dropStatements, ...nonTriggerDdl],
+      triggerStatements,
       recreateSiteSettingsInline: false,
       clearSiteSettingsAtEnd: false,
     };
@@ -47,15 +69,14 @@ function buildPreparePlan(job: DbMigrationJobDTO, isPrimaryTarget: boolean): Pre
   const dropsSiteSettings = job.dropStatements.some((sql) =>
     DROP_SITE_SETTINGS_RE.test(sql.trim()),
   );
-  const createsSiteSettings = job.ddlStatements.some((sql) =>
-    CREATE_SITE_SETTINGS_RE.test(sql.trim()),
-  );
+  const createsSiteSettings = nonTriggerDdl.some((sql) => CREATE_SITE_SETTINGS_RE.test(sql.trim()));
   const dropSteps = dropsSiteSettings
     ? job.dropStatements.filter((sql) => !DROP_SITE_SETTINGS_RE.test(sql.trim()))
     : job.dropStatements;
 
   return {
-    allSteps: [...dropSteps, ...job.ddlStatements],
+    allSteps: [...dropSteps, ...nonTriggerDdl],
+    triggerStatements,
     recreateSiteSettingsInline: dropsSiteSettings && createsSiteSettings,
     clearSiteSettingsAtEnd: dropsSiteSettings && !createsSiteSettings,
   };
@@ -101,7 +122,7 @@ export async function handlePrepareTask(
         : {
             ...job,
             phase: "copying",
-            ddlStatements: [],
+            ddlStatements: plan.triggerStatements,
             dropStatements: [],
             updatedAt: nowIso,
           };
@@ -129,6 +150,12 @@ export async function handlePrepareTask(
       persistedJobInBatch = true;
     }
 
+    if (!hasMorePrepare && firstNonEmptyIdx === -1 && plan.triggerStatements.length > 0) {
+      for (const trigSql of plan.triggerStatements) {
+        stmts.push(targetDb.prepare(trigSql));
+      }
+    }
+
     if (stmts.length === 1) await stmts[0]!.run();
     else if (stmts.length > 1) await targetDb.batch(stmts);
 
@@ -154,7 +181,7 @@ export async function handlePrepareTask(
       data: {
         jobId: job.id,
         tableIndex: firstNonEmptyIdx,
-        lastRowId: 0,
+        lastRowId: null,
         offset: 0,
         lastPkValues: null,
       },

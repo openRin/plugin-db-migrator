@@ -349,7 +349,7 @@ describe("@openrin/plugin-db-migrator", () => {
       }
     }
 
-    expect(prepareCount).toBeGreaterThanOrEqual(3);
+    expect(prepareCount).toBeGreaterThanOrEqual(2);
 
     const finalStatus = (await (
       await req("/v1/admin/db-migrator/status")

@@ -36,7 +36,7 @@ function buildNullSafeKeysetClause(
 export function buildSelectChunkQuery(
   table: DbMigrationTablePlan,
   isSiteSettings: boolean,
-  lastRowId: number,
+  lastRowId: number | null,
   offset: number,
   lastPkValues: readonly unknown[] | null,
   rowLimit: number,
@@ -47,13 +47,23 @@ export function buildSelectChunkQuery(
   const useKeysetPk = !table.hasRowId && pkCols.length > 0;
 
   if (table.hasRowId) {
-    const sql = isSiteSettings
-      ? `SELECT rowid AS __rin_rowid, ${colList} FROM ${quotedTbl} WHERE key != ? AND rowid > ? ORDER BY rowid ASC LIMIT ?`
-      : `SELECT rowid AS __rin_rowid, ${colList} FROM ${quotedTbl} WHERE rowid > ? ORDER BY rowid ASC LIMIT ?`;
-    const args = isSiteSettings
-      ? [DB_MIGRATOR_JOB_KEY, lastRowId, rowLimit]
-      : [lastRowId, rowLimit];
-    return { sql, args };
+    const hasCursor = lastRowId !== null && Number.isFinite(lastRowId);
+    const whereParts: string[] = [];
+    const args: unknown[] = [];
+    if (isSiteSettings) {
+      whereParts.push("key != ?");
+      args.push(DB_MIGRATOR_JOB_KEY);
+    }
+    if (hasCursor) {
+      whereParts.push("rowid > ?");
+      args.push(lastRowId);
+    }
+    args.push(rowLimit);
+    const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")} ` : "";
+    return {
+      sql: `SELECT rowid AS __rin_rowid, ${colList} FROM ${quotedTbl} ${whereClause}ORDER BY rowid ASC LIMIT ?`,
+      args,
+    };
   }
 
   if (useKeysetPk) {
