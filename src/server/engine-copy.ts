@@ -1,5 +1,5 @@
 import { quoteIdent } from "./schema.ts";
-import { DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, type DbMigrationTablePlan } from "./types.ts";
+import { DB_MIGRATOR_JOB_KEY, type DbMigrationTablePlan } from "./types.ts";
 
 export interface BuiltSelectQuery {
   sql: string;
@@ -48,10 +48,10 @@ export function buildSelectChunkQuery(
 
   if (table.hasRowId) {
     const sql = isSiteSettings
-      ? `SELECT rowid AS __rin_rowid, ${colList} FROM ${quotedTbl} WHERE key NOT IN (?, ?) AND rowid > ? ORDER BY rowid ASC LIMIT ?`
+      ? `SELECT rowid AS __rin_rowid, ${colList} FROM ${quotedTbl} WHERE key != ? AND rowid > ? ORDER BY rowid ASC LIMIT ?`
       : `SELECT rowid AS __rin_rowid, ${colList} FROM ${quotedTbl} WHERE rowid > ? ORDER BY rowid ASC LIMIT ?`;
     const args = isSiteSettings
-      ? [DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, lastRowId, rowLimit]
+      ? [DB_MIGRATOR_JOB_KEY, lastRowId, rowLimit]
       : [lastRowId, rowLimit];
     return { sql, args };
   }
@@ -65,19 +65,17 @@ export function buildSelectChunkQuery(
 
     if (trailingPkIsNull) {
       const sql = isSiteSettings
-        ? `SELECT ${colList} FROM ${quotedTbl} WHERE key NOT IN (?, ?) ORDER BY ${orderCols} LIMIT ? OFFSET ?`
+        ? `SELECT ${colList} FROM ${quotedTbl} WHERE key != ? ORDER BY ${orderCols} LIMIT ? OFFSET ?`
         : `SELECT ${colList} FROM ${quotedTbl} ORDER BY ${orderCols} LIMIT ? OFFSET ?`;
-      const args = isSiteSettings
-        ? [DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, rowLimit, offset]
-        : [rowLimit, offset];
+      const args = isSiteSettings ? [DB_MIGRATOR_JOB_KEY, rowLimit, offset] : [rowLimit, offset];
       return { sql, args };
     }
 
     const whereParts: string[] = [];
     const args: unknown[] = [];
     if (isSiteSettings) {
-      whereParts.push("key NOT IN (?, ?)");
-      args.push(DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY);
+      whereParts.push("key != ?");
+      args.push(DB_MIGRATOR_JOB_KEY);
     }
     if (hasLastPk) {
       const quotedPk = pkCols.map(quoteIdent);
@@ -103,11 +101,9 @@ export function buildSelectChunkQuery(
 
   const orderCols = table.columns[0] ? `ORDER BY ${quoteIdent(table.columns[0])} ASC` : "";
   const sql = isSiteSettings
-    ? `SELECT ${colList} FROM ${quotedTbl} WHERE key NOT IN (?, ?) ${orderCols} LIMIT ? OFFSET ?`
+    ? `SELECT ${colList} FROM ${quotedTbl} WHERE key != ? ${orderCols} LIMIT ? OFFSET ?`
     : `SELECT ${colList} FROM ${quotedTbl} ${orderCols} LIMIT ? OFFSET ?`;
-  const args = isSiteSettings
-    ? [DB_MIGRATOR_JOB_KEY, DB_MIGRATOR_PROBE_KEY, rowLimit, offset]
-    : [rowLimit, offset];
+  const args = isSiteSettings ? [DB_MIGRATOR_JOB_KEY, rowLimit, offset] : [rowLimit, offset];
   return { sql, args };
 }
 

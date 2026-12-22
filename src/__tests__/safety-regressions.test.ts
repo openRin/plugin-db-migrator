@@ -47,7 +47,26 @@ describe("db-migrator safety regressions", () => {
     // Exact same binding reference must still fail
     await expect(assertDistinctPhysicalDatabases(bareSourceD1, bareSourceD1)).rejects.toThrow();
 
-    // Corrupted probe JSON on target must not throw SyntaxError
+    // Target read errors must fail closed (never treated as distinct DB)
+    const sharedSqlite = new Database(":memory:");
+    const aliasSource = createTestD1(sharedSqlite);
+    const aliasTarget = createTestD1(sharedSqlite);
+    await expect(assertDistinctPhysicalDatabases(aliasSource, aliasTarget)).rejects.toThrow();
+
+    const failingTarget = {
+      prepare: () => ({
+        bind: () => ({
+          first: async () => {
+            throw new Error("D1_ERROR: transient read failure");
+          },
+        }),
+      }),
+    } as unknown as D1Database;
+    await expect(assertDistinctPhysicalDatabases(bareSourceD1, failingTarget)).rejects.toThrow(
+      "transient read failure",
+    );
+
+    // Distinct DB with site_settings works without touching domain rows
     const sourceWithSettings = new Database(":memory:");
     createSiteSettingsTable(sourceWithSettings);
     target

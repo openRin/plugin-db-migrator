@@ -1,7 +1,6 @@
 import * as v from "@openrin/contracts/validate";
 
 export const DB_MIGRATOR_JOB_KEY = "db_migrator.job";
-export const DB_MIGRATOR_PROBE_KEY = "db_migrator.probe";
 
 export const TASK_PREPARE = "db-migrator:prepare";
 export const TASK_COPY_CHUNK = "db-migrator:copy-chunk";
