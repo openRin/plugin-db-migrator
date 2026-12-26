@@ -6,7 +6,9 @@ import {
   assertDistinctPhysicalDatabases,
   clearMigrationJob,
   estimateRowBytes,
-  failJob,
+  handleTaskFailure,
+  isD1ReadOnlyOrQuotaError,
+  readJobForTask,
   readMigrationJob,
   resolveDbByName,
   writeMigrationJob,
@@ -19,6 +21,7 @@ export {
   assertDistinctPhysicalDatabases,
   clearMigrationJob,
   handlePrepareTask,
+  isD1ReadOnlyOrQuotaError,
   readMigrationJob,
   writeMigrationJob,
 };
@@ -33,7 +36,7 @@ export async function handleCopyChunkTask(
   data: Record<string, unknown>,
   isFinalAttempt: boolean,
 ): Promise<void> {
-  const job = await readMigrationJob(env.DB);
+  const job = await readJobForTask(env.DB, TASK_COPY_CHUNK);
   if (job?.status !== "running" || (data.jobId && job.id !== data.jobId)) {
     return;
   }
@@ -182,11 +185,7 @@ export async function handleCopyChunkTask(
     });
     await enqueueTask(env, { type: TASK_VERIFY, data: { jobId: job.id, tableIndex: 0 } });
   } catch (err) {
-    if (isFinalAttempt) {
-      await failJob(env.DB, job, err);
-      return;
-    }
-    throw err;
+    await handleTaskFailure(env.DB, job, TASK_COPY_CHUNK, err, isFinalAttempt);
   }
 }
 
@@ -195,7 +194,7 @@ export async function handleVerifyTask(
   data: Record<string, unknown>,
   isFinalAttempt: boolean,
 ): Promise<void> {
-  const job = await readMigrationJob(env.DB);
+  const job = await readJobForTask(env.DB, TASK_VERIFY);
   if (job?.status !== "running" || (data.jobId && job.id !== data.jobId)) {
     return;
   }
@@ -255,10 +254,6 @@ export async function handleVerifyTask(
       finishedAt: nowIso,
     });
   } catch (err) {
-    if (isFinalAttempt) {
-      await failJob(env.DB, job, err);
-      return;
-    }
-    throw err;
+    await handleTaskFailure(env.DB, job, TASK_VERIFY, err, isFinalAttempt);
   }
 }

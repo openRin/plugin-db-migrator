@@ -2,9 +2,9 @@ import type { RinEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
 import { enqueueTask } from "@openrin/server/task-queue";
 import {
-  failJob,
+  handleTaskFailure,
   prepareWriteMigrationJob,
-  readMigrationJob,
+  readJobForTask,
   resolveDbByName,
   writeMigrationJob,
 } from "./engine-job.ts";
@@ -87,7 +87,7 @@ export async function handlePrepareTask(
   data: Record<string, unknown>,
   isFinalAttempt: boolean,
 ): Promise<void> {
-  const job = await readMigrationJob(env.DB);
+  const job = await readJobForTask(env.DB, TASK_PREPARE);
   if (job?.status !== "running" || (data.jobId && job.id !== data.jobId)) {
     return;
   }
@@ -187,10 +187,6 @@ export async function handlePrepareTask(
       },
     });
   } catch (err) {
-    if (isFinalAttempt) {
-      await failJob(env.DB, job, err);
-      return;
-    }
-    throw err;
+    await handleTaskFailure(env.DB, job, TASK_PREPARE, err, isFinalAttempt);
   }
 }
