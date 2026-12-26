@@ -32,6 +32,7 @@ export interface DbBindingSummaryDTO {
   isPrimary: boolean;
   tableCount: number;
   totalRows: number;
+  error?: string;
 }
 
 export interface DbMigrationTablePlan {

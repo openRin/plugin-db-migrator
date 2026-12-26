@@ -43,17 +43,28 @@ export function createDbMigratorRoutes() {
             ),
           )
         : Promise.all(
-            detected.map(async (item) => {
-              const summary = await summarizeBinding(item.binding).catch(() => ({
-                tableCount: 0,
-                totalRows: 0,
-              }));
-              return {
-                bindingName: item.bindingName,
-                isPrimary: item.isPrimary,
-                tableCount: summary.tableCount,
-                totalRows: summary.totalRows,
-              };
+            detected.map(async (item): Promise<DbBindingSummaryDTO> => {
+              try {
+                const summary = await summarizeBinding(item.binding);
+                return {
+                  bindingName: item.bindingName,
+                  isPrimary: item.isPrimary,
+                  tableCount: summary.tableCount,
+                  totalRows: summary.totalRows,
+                };
+              } catch (err) {
+                console.warn(
+                  `[db-migrator] Failed to summarize D1 binding "${item.bindingName}":`,
+                  err,
+                );
+                return {
+                  bindingName: item.bindingName,
+                  isPrimary: item.isPrimary,
+                  tableCount: -1,
+                  totalRows: -1,
+                  error: err instanceof Error ? err.message : String(err),
+                };
+              }
             }),
           ),
       readMigrationJob(c.get("rawDb")),
