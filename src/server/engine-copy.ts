@@ -1,5 +1,7 @@
 import { quoteIdent } from "./schema.ts";
-import { DB_MIGRATOR_JOB_KEY, type DbMigrationTablePlan } from "./types.ts";
+import { type DbMigrationTablePlan, IGNORED_MIGRATION_SETTING_KEYS } from "./types.ts";
+
+const IGNORED_KEYS_SQL = `key NOT IN (${IGNORED_MIGRATION_SETTING_KEYS.map(() => "?").join(", ")})`;
 
 export interface BuiltSelectQuery {
   sql: string;
@@ -51,8 +53,8 @@ export function buildSelectChunkQuery(
     const whereParts: string[] = [];
     const args: unknown[] = [];
     if (isSiteSettings) {
-      whereParts.push("key != ?");
-      args.push(DB_MIGRATOR_JOB_KEY);
+      whereParts.push(IGNORED_KEYS_SQL);
+      args.push(...IGNORED_MIGRATION_SETTING_KEYS);
     }
     if (hasCursor) {
       whereParts.push("rowid > ?");
@@ -75,17 +77,19 @@ export function buildSelectChunkQuery(
 
     if (trailingPkIsNull) {
       const sql = isSiteSettings
-        ? `SELECT ${colList} FROM ${quotedTbl} WHERE key != ? ORDER BY ${orderCols} LIMIT ? OFFSET ?`
+        ? `SELECT ${colList} FROM ${quotedTbl} WHERE ${IGNORED_KEYS_SQL} ORDER BY ${orderCols} LIMIT ? OFFSET ?`
         : `SELECT ${colList} FROM ${quotedTbl} ORDER BY ${orderCols} LIMIT ? OFFSET ?`;
-      const args = isSiteSettings ? [DB_MIGRATOR_JOB_KEY, rowLimit, offset] : [rowLimit, offset];
+      const args = isSiteSettings
+        ? [...IGNORED_MIGRATION_SETTING_KEYS, rowLimit, offset]
+        : [rowLimit, offset];
       return { sql, args };
     }
 
     const whereParts: string[] = [];
     const args: unknown[] = [];
     if (isSiteSettings) {
-      whereParts.push("key != ?");
-      args.push(DB_MIGRATOR_JOB_KEY);
+      whereParts.push(IGNORED_KEYS_SQL);
+      args.push(...IGNORED_MIGRATION_SETTING_KEYS);
     }
     if (hasLastPk) {
       const quotedPk = pkCols.map(quoteIdent);
@@ -111,9 +115,11 @@ export function buildSelectChunkQuery(
 
   const orderCols = table.columns[0] ? `ORDER BY ${quoteIdent(table.columns[0])} ASC` : "";
   const sql = isSiteSettings
-    ? `SELECT ${colList} FROM ${quotedTbl} WHERE key != ? ${orderCols} LIMIT ? OFFSET ?`
+    ? `SELECT ${colList} FROM ${quotedTbl} WHERE ${IGNORED_KEYS_SQL} ${orderCols} LIMIT ? OFFSET ?`
     : `SELECT ${colList} FROM ${quotedTbl} ${orderCols} LIMIT ? OFFSET ?`;
-  const args = isSiteSettings ? [DB_MIGRATOR_JOB_KEY, rowLimit, offset] : [rowLimit, offset];
+  const args = isSiteSettings
+    ? [...IGNORED_MIGRATION_SETTING_KEYS, rowLimit, offset]
+    : [rowLimit, offset];
   return { sql, args };
 }
 

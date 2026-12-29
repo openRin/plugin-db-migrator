@@ -13,6 +13,7 @@ import {
   writeMigrationJob,
 } from "../server/engine.ts";
 import { createDbMigratorRoutes } from "../server/routes.ts";
+import { introspectDropStatements, summarizeBinding } from "../server/schema.ts";
 import {
   DB_MIGRATOR_JOB_KEY,
   type DbMigrationJobDTO,
@@ -459,5 +460,204 @@ describe("db-migrator queue quota ack and status/job error visibility", () => {
       error: "D1_ERROR: daily row read limit exceeded",
     });
     expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("summarizeBinding and introspectDropStatements rethrow D1 quota errors instead of swallowing to 0 or null", async () => {
+    const quotaErr = new Error(D1_WRITE_QUOTA_ERR);
+    const wrappedQuotaErr = new Error("wrapped quota", { cause: quotaErr });
+
+    // 1. summarizeBinding rethrows when batch() fails with quota error
+    {
+      const { d1 } = createSiteSettingsDb();
+      const batchQuotaDb = {
+        prepare: (sql: string) => d1.prepare(sql),
+        batch: async () => {
+          throw quotaErr;
+        },
+      } as unknown as D1Database;
+      await expect(summarizeBinding(batchQuotaDb)).rejects.toThrow("daily row write limit");
+    }
+
+    // 2. summarizeBinding rethrows when batch() fails transiently and fallback countTableRows() hits quota error
+    {
+      const { d1 } = createSiteSettingsDb();
+      const fallbackQuotaDb = {
+        prepare: (sql: string) => {
+          if (/SELECT\s+COUNT\(\*\)/i.test(sql)) {
+            const stmt = {
+              bind: () => stmt,
+              first: async () => {
+                throw wrappedQuotaErr;
+              },
+            };
+            return stmt as unknown as D1PreparedStatement;
+          }
+          return d1.prepare(sql);
+        },
+        batch: async () => {
+          throw new Error("transient batch failure");
+        },
+      } as unknown as D1Database;
+      await expect(summarizeBinding(fallbackQuotaDb)).rejects.toThrow("wrapped quota");
+    }
+
+    // 3. summarizeBinding still falls back to 0 for non-quota count errors
+    {
+      const { d1 } = createSiteSettingsDb();
+      const nonQuotaDb = {
+        prepare: (sql: string) => {
+          if (/SELECT\s+COUNT\(\*\)/i.test(sql)) {
+            const stmt = {
+              bind: () => stmt,
+              first: async () => {
+                throw new Error("transient count failure");
+              },
+            };
+            return stmt as unknown as D1PreparedStatement;
+          }
+          return d1.prepare(sql);
+        },
+        batch: async () => {
+          throw new Error("transient batch failure");
+        },
+      } as unknown as D1Database;
+      await expect(summarizeBinding(nonQuotaDb)).resolves.toEqual({ tableCount: 1, totalRows: 0 });
+    }
+
+    // 4. introspectDropStatements rethrows when PRAGMA foreign_key_list batch hits quota error
+    {
+      const { d1 } = createSiteSettingsDb();
+      const fkQuotaDb = {
+        prepare: (sql: string) => d1.prepare(sql),
+        batch: async () => {
+          throw quotaErr;
+        },
+      } as unknown as D1Database;
+      await expect(introspectDropStatements(fkQuotaDb)).rejects.toThrow("daily row write limit");
+    }
+  });
+
+  test("handleVerifyTask fails job cleanly on target D1 quota error instead of swallowing to null/-1", async () => {
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+    spies.push(warnSpy);
+    const quotaErr = new Error(D1_WRITE_QUOTA_ERR);
+
+    // Case A: targetDb.batch throws quota error
+    {
+      const control = createSiteSettingsDb();
+      const source = createSiteSettingsDb();
+      source.sqlite.exec(
+        "CREATE TABLE items (id INTEGER PRIMARY KEY); INSERT INTO items VALUES (1);",
+      );
+      const job = makeRunningJob({ phase: "verifying", ddlStatements: [] });
+      await writeMigrationJob(control.d1, job);
+
+      const targetQuotaDb = {
+        prepare: (sql: string) => source.d1.prepare(sql),
+        batch: async () => {
+          throw quotaErr;
+        },
+      } as unknown as D1Database;
+
+      const env = {
+        DB: control.d1,
+        DB_SOURCE: source.d1,
+        DB_TARGET: targetQuotaDb,
+        TASK_QUEUE: createMockTaskQueue().binding,
+      } as unknown as RinEnv;
+
+      await expect(
+        handleVerifyTask(env, { jobId: job.id, tableIndex: 0 }, false),
+      ).resolves.toBeUndefined();
+      const saved = await readMigrationJob(control.d1);
+      expect(saved?.status).toBe("failed");
+      expect(saved?.error).toContain("daily row write limit");
+    }
+
+    // Case B: targetDb.batch fails transiently and fallback countTableRows throws quota error
+    {
+      const control = createSiteSettingsDb();
+      const source = createSiteSettingsDb();
+      source.sqlite.exec(
+        "CREATE TABLE items (id INTEGER PRIMARY KEY); INSERT INTO items VALUES (1);",
+      );
+      const job = makeRunningJob({ phase: "verifying", ddlStatements: [] });
+      await writeMigrationJob(control.d1, job);
+
+      const targetFallbackQuotaDb = {
+        prepare: (sql: string) => {
+          if (/SELECT\s+COUNT\(\*\)/i.test(sql)) {
+            const stmt = {
+              bind: () => stmt,
+              first: async () => {
+                throw quotaErr;
+              },
+            };
+            return stmt as unknown as D1PreparedStatement;
+          }
+          return source.d1.prepare(sql);
+        },
+        batch: async () => {
+          throw new Error("transient target batch failure");
+        },
+      } as unknown as D1Database;
+
+      const env = {
+        DB: control.d1,
+        DB_SOURCE: source.d1,
+        DB_TARGET: targetFallbackQuotaDb,
+        TASK_QUEUE: createMockTaskQueue().binding,
+      } as unknown as RinEnv;
+
+      await expect(
+        handleVerifyTask(env, { jobId: job.id, tableIndex: 0 }, false),
+      ).resolves.toBeUndefined();
+      const saved = await readMigrationJob(control.d1);
+      expect(saved?.status).toBe("failed");
+      expect(saved?.error).toContain("daily row write limit");
+    }
+  });
+
+  test("admin routes return 503 with X-Rin-Degraded and skipD1Bookmark on D1 quota errors", async () => {
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+    spies.push(warnSpy);
+    const quotaErr = new Error(D1_WRITE_QUOTA_ERR);
+    const quotaDb = createThrowingD1(quotaErr);
+    const secondary = createSiteSettingsDb();
+
+    const env = {
+      DB: quotaDb,
+      DB_TARGET: secondary.d1,
+      TASK_QUEUE: createMockTaskQueue().binding,
+    } as unknown as RinEnv;
+
+    const app = new Router<ServerEnv>();
+    app.onError(handleAppError);
+    app.use("*", async (c, next) => {
+      c.set("rawDb", c.env.DB);
+      c.set("user", { id: 1, username: "admin", role: "admin" } as never);
+      return next();
+    });
+    app.route("/v1/admin/db-migrator", createDbMigratorRoutes());
+
+    const requests = [
+      new Request("https://openrin.example/v1/admin/db-migrator/status?light=1"),
+      new Request("https://openrin.example/v1/admin/db-migrator/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceBinding: "DB", targetBinding: "DB_TARGET" }),
+      }),
+      new Request("https://openrin.example/v1/admin/db-migrator/cancel", { method: "POST" }),
+      new Request("https://openrin.example/v1/admin/db-migrator/job", { method: "DELETE" }),
+    ];
+
+    for (const req of requests) {
+      const res = await app.fetch(req, env);
+      expect(res.status, `${req.method} ${req.url}`).toBe(503);
+      expect(res.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+      expect(res.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
+    }
+    // Each route logs once in readMigrationJob and once when degrading to 503.
+    expect(warnSpy).toHaveBeenCalledTimes(8);
   });
 });

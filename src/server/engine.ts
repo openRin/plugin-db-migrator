@@ -218,11 +218,25 @@ export async function handleVerifyTask(
       const tgtCountStmts = slice.map((tbl) => prepareCountTableRows(targetDb, tbl.name));
       const [srcResults, tgtResults] = await Promise.all([
         sourceDb.batch<{ cnt?: number }>(srcCountStmts),
-        targetDb.batch<{ cnt?: number }>(tgtCountStmts).catch(() => null),
+        targetDb.batch<{ cnt?: number }>(tgtCountStmts).catch((err) => {
+          if (isD1ReadOnlyOrQuotaError(err)) {
+            throw err;
+          }
+          return null;
+        }),
       ]);
       const tgtCounts = tgtResults
         ? tgtResults.map((res) => Number(res.results?.[0]?.cnt ?? 0))
-        : await Promise.all(slice.map((tbl) => countTableRows(targetDb, tbl.name).catch(() => -1)));
+        : await Promise.all(
+            slice.map((tbl) =>
+              countTableRows(targetDb, tbl.name).catch((err) => {
+                if (isD1ReadOnlyOrQuotaError(err)) {
+                  throw err;
+                }
+                return -1;
+              }),
+            ),
+          );
 
       for (let i = 0; i < slice.length; i += 1) {
         const tbl = updatedTables[startIdx + i]!;

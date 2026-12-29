@@ -1,9 +1,9 @@
-import { DB_MIGRATOR_EN } from "./locales/en.ts";
-import { DB_MIGRATOR_JA } from "./locales/ja.ts";
-import { DB_MIGRATOR_ZH_CN } from "./locales/zh-cn.ts";
-import { DB_MIGRATOR_ZH_TW } from "./locales/zh-tw.ts";
+import { dbMigratorEn } from "../i18n/dictionaries/en.ts";
+import { dbMigratorJa } from "../i18n/dictionaries/ja.ts";
+import { dbMigratorZhCN } from "../i18n/dictionaries/zh-CN.ts";
+import { dbMigratorZhTW } from "../i18n/dictionaries/zh-TW.ts";
 
-export type DbMigratorShortKey = keyof typeof DB_MIGRATOR_EN;
+export type DbMigratorShortKey = keyof typeof dbMigratorEn.plugin.dbMigrator;
 export type DbMigratorFullKey = `plugin.dbMigrator.${DbMigratorShortKey}`;
 export type DbMigratorI18nKey = DbMigratorShortKey | DbMigratorFullKey;
 
@@ -20,18 +20,20 @@ type ExactKeyParity<Ref extends Record<string, string>, Target extends Record<st
 type AssertTrue<T extends true> = T;
 
 type _AssertZhCnParity = AssertTrue<
-  ExactKeyParity<typeof DB_MIGRATOR_EN, typeof DB_MIGRATOR_ZH_CN>
+  ExactKeyParity<typeof dbMigratorEn.plugin.dbMigrator, typeof dbMigratorZhCN.plugin.dbMigrator>
 >;
 type _AssertZhTwParity = AssertTrue<
-  ExactKeyParity<typeof DB_MIGRATOR_EN, typeof DB_MIGRATOR_ZH_TW>
+  ExactKeyParity<typeof dbMigratorEn.plugin.dbMigrator, typeof dbMigratorZhTW.plugin.dbMigrator>
 >;
-type _AssertJaParity = AssertTrue<ExactKeyParity<typeof DB_MIGRATOR_EN, typeof DB_MIGRATOR_JA>>;
+type _AssertJaParity = AssertTrue<
+  ExactKeyParity<typeof dbMigratorEn.plugin.dbMigrator, typeof dbMigratorJa.plugin.dbMigrator>
+>;
 
 export const DB_MIGRATOR_MESSAGES = {
-  "zh-CN": { plugin: { dbMigrator: DB_MIGRATOR_ZH_CN } },
-  "zh-TW": { plugin: { dbMigrator: DB_MIGRATOR_ZH_TW } },
-  en: { plugin: { dbMigrator: DB_MIGRATOR_EN } },
-  ja: { plugin: { dbMigrator: DB_MIGRATOR_JA } },
+  "zh-CN": dbMigratorZhCN,
+  "zh-TW": dbMigratorZhTW,
+  en: dbMigratorEn,
+  ja: dbMigratorJa,
 } as const satisfies Record<
   "zh-CN" | "zh-TW" | "en" | "ja",
   { readonly plugin: { readonly dbMigrator: Record<DbMigratorShortKey, string> } }

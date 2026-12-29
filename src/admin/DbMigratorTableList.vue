@@ -26,7 +26,7 @@ const panelId = useId();
         @click="expanded = !expanded"
       >
         <component :is="expanded ? ChevronDown : ChevronRight" :size="14" aria-hidden="true" />
-        <span>{{ t("toggleTables", { count: tables.length }) }}</span>
+        <span>{{ t("plugin.dbMigrator.toggleTables", { count: tables.length }) }}</span>
       </RinButton>
     </RinRow>
 
@@ -34,12 +34,12 @@ const panelId = useId();
       <table class="dbm-table">
         <thead>
           <tr>
-            <th>{{ t("colTable") }}</th>
-            <th>{{ t("colKind") }}</th>
-            <th class="num">{{ t("colSourceRows") }}</th>
-            <th class="num">{{ t("colCopiedRows") }}</th>
-            <th class="num">{{ t("colTargetRows") }}</th>
-            <th>{{ t("colStatus") }}</th>
+            <th>{{ t("plugin.dbMigrator.colTable") }}</th>
+            <th>{{ t("plugin.dbMigrator.colKind") }}</th>
+            <th class="num">{{ t("plugin.dbMigrator.colSourceRows") }}</th>
+            <th class="num">{{ t("plugin.dbMigrator.colCopiedRows") }}</th>
+            <th class="num">{{ t("plugin.dbMigrator.colTargetRows") }}</th>
+            <th>{{ t("plugin.dbMigrator.colStatus") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -47,10 +47,10 @@ const panelId = useId();
             <td class="mono">{{ tbl.name }}</td>
             <td>
               <RinBadge v-if="tbl.isVirtualFts" tone="muted">
-                {{ t("kindFts") }}
+                {{ t("plugin.dbMigrator.kindFts") }}
               </RinBadge>
               <span v-else class="rin-text" data-size="xs" data-tone="muted">
-                {{ t("kindTable") }}
+                {{ t("plugin.dbMigrator.kindTable") }}
               </span>
             </td>
             <td class="num">{{ tbl.sourceRows }}</td>
@@ -68,10 +68,10 @@ const panelId = useId();
               >
                 {{
                   tbl.targetRows === null
-                    ? t("statusPending")
+                    ? t("plugin.dbMigrator.statusPending")
                     : tbl.verified
-                      ? t("statusVerified")
-                      : t("statusMismatch")
+                      ? t("plugin.dbMigrator.statusVerified")
+                      : t("plugin.dbMigrator.statusMismatch")
                 }}
               </RinBadge>
             </td>

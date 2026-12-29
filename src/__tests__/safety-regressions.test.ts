@@ -382,7 +382,7 @@ describe("db-migrator safety regressions", () => {
     expect(pageSrc).toContain("RinDialog");
     expect(pageSrc).toContain('aria-haspopup="dialog"');
     const progressIdx = pageSrc.indexOf("<DbMigratorProgressCard");
-    const cutoverIdx = pageSrc.indexOf("t('cutoverDesc')");
+    const cutoverIdx = pageSrc.indexOf("t('plugin.dbMigrator.cutoverDesc')");
     const dialogIdx = pageSrc.indexOf("<RinDialog");
     expect(progressIdx).toBeGreaterThan(-1);
     expect(dialogIdx).toBeGreaterThan(progressIdx);

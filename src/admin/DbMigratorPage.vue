@@ -46,17 +46,17 @@ const {
     <AdminSkeleton v-if="loading" variant="form" />
     <RinColumn v-else-if="status" :gap="6">
       <AdminSectionCard
-        :title="t('bindingsTitle')"
-        :description="t('subtitle')"
+        :title="t('plugin.dbMigrator.bindingsTitle')"
+        :description="t('plugin.dbMigrator.subtitle')"
         :gap="4"
       >
         <template #icon><Database :size="16" /></template>
         <template #badges>
           <RinBadge :tone="hasTwoBindings ? 'success' : 'warning'">
-            {{ t("detectedDbs", { count: bindings.length }) }}
+            {{ t("plugin.dbMigrator.detectedDbs", { count: bindings.length }) }}
           </RinBadge>
           <RinBadge :tone="status.queueBound ? 'success' : 'danger'">
-            {{ status.queueBound ? t("queueReady") : t("queueMissing") }}
+            {{ status.queueBound ? t("plugin.dbMigrator.queueReady") : t("plugin.dbMigrator.queueMissing") }}
           </RinBadge>
         </template>
         <template #actions>
@@ -68,7 +68,7 @@ const {
             @click="cutoverOpen = true"
           >
             <Info :size="14" />
-            <span>{{ t("cutoverTitle") }}</span>
+            <span>{{ t("plugin.dbMigrator.cutoverTitle") }}</span>
           </RinButton>
           <RinButton
             type="button"
@@ -79,7 +79,7 @@ const {
             @click="loadStatus()"
           >
             <RefreshCw v-if="!(refreshing && !loading)" :size="14" />
-            <span>{{ t("refresh") }}</span>
+            <span>{{ t("plugin.dbMigrator.refresh") }}</span>
           </RinButton>
         </template>
 
@@ -88,14 +88,14 @@ const {
             <RinRow align="center" :gap="2" wrap>
               <RinCode :code="b.bindingName" variant="chip" />
               <RinBadge v-if="b.isPrimary" tone="accent">
-                {{ t("primaryBadge") }}
+                {{ t("plugin.dbMigrator.primaryBadge") }}
               </RinBadge>
               <span v-else class="rin-text" data-size="xs" data-tone="muted">
-                {{ t("secondaryBadge") }}
+                {{ t("plugin.dbMigrator.secondaryBadge") }}
               </span>
             </RinRow>
             <span class="rin-text dbm-num" data-size="xs" data-tone="muted">
-              {{ t("bindingMeta", { tables: b.tableCount, rows: b.totalRows }) }}
+              {{ t("plugin.dbMigrator.bindingMeta", { tables: b.tableCount, rows: b.totalRows }) }}
             </span>
           </div>
         </div>
@@ -104,29 +104,29 @@ const {
           v-if="!hasTwoBindings"
           tone="warning"
           compact
-          :title="t('needTwoTitle')"
-          :description="t('needTwoDesc')"
+          :title="t('plugin.dbMigrator.needTwoTitle')"
+          :description="t('plugin.dbMigrator.needTwoDesc')"
         >
           <RinCode
             code="bun x wrangler d1 create rin-apac --location apac"
             variant="row"
             copyable
-            :copy-label="t('copy')"
-            :copied-label="t('copied')"
+            :copy-label="t('plugin.dbMigrator.copy')"
+            :copied-label="t('plugin.dbMigrator.copied')"
           />
         </RinCallout>
 
         <template v-else>
           <RinGrid :cols="2" :gap="3">
             <RinSelect
-              :label="t('sourceLabel')"
+              :label="t('plugin.dbMigrator.sourceLabel')"
               :model-value="sourceBinding"
               :options="sourceOptions"
               :disabled="isRunning || submitting"
               @update:model-value="sourceBinding = String($event)"
             />
             <RinSelect
-              :label="t('targetLabel')"
+              :label="t('plugin.dbMigrator.targetLabel')"
               :model-value="targetBinding"
               :options="targetOptions"
               :disabled="isRunning || submitting"
@@ -138,7 +138,7 @@ const {
             <RinCheckbox
               id="dbm-overwrite"
               v-model="overwriteTarget"
-              :label="t('overwriteLabel')"
+              :label="t('plugin.dbMigrator.overwriteLabel')"
               :disabled="isRunning || submitting"
             />
             <RinButton
@@ -150,7 +150,7 @@ const {
               @click="handleStartClick"
             >
               <Play v-if="!submitting" :size="14" />
-              <span>{{ t("startMigration") }}</span>
+              <span>{{ t("plugin.dbMigrator.startMigration") }}</span>
             </RinButton>
           </RinRow>
         </template>
@@ -167,14 +167,14 @@ const {
 
     <RinDialog
       :open="cutoverOpen"
-      :title="t('cutoverTitle')"
+      :title="t('plugin.dbMigrator.cutoverTitle')"
       size="sm"
       @update:open="cutoverOpen = $event"
     >
       <RinCallout
         :tone="job?.status === 'completed' ? 'success' : 'neutral'"
         compact
-        :description="t('cutoverDesc')"
+        :description="t('plugin.dbMigrator.cutoverDesc')"
       />
     </RinDialog>
   </div>

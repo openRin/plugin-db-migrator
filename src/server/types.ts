@@ -1,6 +1,11 @@
 import * as v from "@openrin/contracts/validate";
 
 export const DB_MIGRATOR_JOB_KEY = "db_migrator.job";
+export const CACHE_EPOCH_SETTING_KEY = "cache.epoch";
+export const IGNORED_MIGRATION_SETTING_KEYS = [
+  DB_MIGRATOR_JOB_KEY,
+  CACHE_EPOCH_SETTING_KEY,
+] as const;
 
 export const TASK_PREPARE = "db-migrator:prepare";
 export const TASK_COPY_CHUNK = "db-migrator:copy-chunk";
