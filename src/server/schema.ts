@@ -1,4 +1,5 @@
-import { DB_MIGRATOR_JOB_KEY, type DbMigrationTablePlan } from "./types.ts";
+import { isD1ReadOnlyOrQuotaError } from "./engine-job.ts";
+import { type DbMigrationTablePlan, IGNORED_MIGRATION_SETTING_KEYS } from "./types.ts";
 
 interface SqliteMasterRow {
   type: "table" | "index" | "view" | "trigger";
@@ -116,9 +117,10 @@ function topoSortTables(
 
 export function prepareCountTableRows(db: D1Database, tableName: string): D1PreparedStatement {
   if (tableName === "site_settings") {
+    const placeholders = IGNORED_MIGRATION_SETTING_KEYS.map(() => "?").join(", ");
     return db
-      .prepare("SELECT COUNT(*) AS cnt FROM site_settings WHERE key != ?")
-      .bind(DB_MIGRATOR_JOB_KEY);
+      .prepare(`SELECT COUNT(*) AS cnt FROM site_settings WHERE key NOT IN (${placeholders})`)
+      .bind(...IGNORED_MIGRATION_SETTING_KEYS);
   }
   return db.prepare(`SELECT COUNT(*) AS cnt FROM ${quoteIdent(tableName)}`);
 }
@@ -157,9 +159,17 @@ export async function summarizeBinding(
       for (const res of batchRes) {
         totalRows += Number(res.results?.[0]?.cnt ?? 0);
       }
-    } catch {
+    } catch (err) {
+      if (isD1ReadOnlyOrQuotaError(err)) {
+        throw err;
+      }
       for (const tbl of userTables) {
-        totalRows += await countTableRows(db, tbl).catch(() => 0);
+        totalRows += await countTableRows(db, tbl).catch((rowErr) => {
+          if (isD1ReadOnlyOrQuotaError(rowErr)) {
+            throw rowErr;
+          }
+          return 0;
+        });
       }
     }
   }
@@ -241,7 +251,12 @@ export async function introspectDropStatements(db: D1Database): Promise<string[]
               db.prepare(`PRAGMA foreign_key_list(${quoteIdent(tbl)})`),
             ),
           )
-          .catch(() => null)
+          .catch((err) => {
+            if (isD1ReadOnlyOrQuotaError(err)) {
+              throw err;
+            }
+            return null;
+          })
       : null;
   const orderedRegular = topoSortTables(regularTableNames, parseFkDeps(regularTableNames, fkBatch));
   return buildDropStatements(objects, virtualTableNames, orderedRegular);

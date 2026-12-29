@@ -1,12 +1,11 @@
 import type { RinEnv } from "@openrin/server";
 import { resolveAllD1Bindings } from "@openrin/server/bindings";
-import { AppError } from "@openrin/server/errors";
+import {
+  AppError,
+  isD1ReadOnlyOrQuotaError as isServerD1ReadOnlyOrQuotaError,
+} from "@openrin/server/errors";
 import { DB_MIGRATOR_JOB_KEY, type DbMigrationJobDTO } from "./types.ts";
 
-const D1_QUOTA_ERROR_RE =
-  /\bD1_ERROR\b.*(?:daily row (?:write|read) limit|exceeded.*(?:quota|limit)|storage limit|free tier)/i;
-const D1_READONLY_ERROR_RE =
-  /attempt to write a readonly database|SQLITE_READONLY|database is read-only|cannot write/i;
 const MAX_ERROR_CAUSE_DEPTH = 5;
 
 function extractErrorMessage(err: unknown): string {
@@ -22,13 +21,16 @@ function extractErrorMessage(err: unknown): string {
   return String(err);
 }
 
-function matchesErrorChain(err: unknown, predicate: (msg: string) => boolean): boolean {
+function matchesErrorChain(
+  err: unknown,
+  predicate: (msg: string, node: unknown) => boolean,
+): boolean {
   const seen = new Set<unknown>();
   let current: unknown = err;
   for (let depth = 0; depth <= MAX_ERROR_CAUSE_DEPTH && current != null; depth += 1) {
     if (seen.has(current)) return false;
     seen.add(current);
-    if (predicate(extractErrorMessage(current))) {
+    if (predicate(extractErrorMessage(current), current)) {
       return true;
     }
     if (typeof current === "object" && "cause" in current) {
@@ -43,7 +45,7 @@ function matchesErrorChain(err: unknown, predicate: (msg: string) => boolean): b
 export function isD1ReadOnlyOrQuotaError(err: unknown): boolean {
   return matchesErrorChain(
     err,
-    (msg) => D1_QUOTA_ERROR_RE.test(msg) || D1_READONLY_ERROR_RE.test(msg),
+    (msg, node) => isServerD1ReadOnlyOrQuotaError(node) || isServerD1ReadOnlyOrQuotaError(msg),
   );
 }
 

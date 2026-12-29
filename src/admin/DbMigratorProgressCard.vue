@@ -33,14 +33,14 @@ const progressPercent = computed(() => {
 
 const phaseLabel = computed(() => {
   const map: Record<string, string> = {
-    idle: t("phaseIdle"),
-    preparing: t("phasePreparing"),
-    copying: t("phaseCopying"),
-    verifying: t("phaseVerifying"),
-    completed: t("phaseCompleted"),
-    completed_with_warnings: t("phaseCompletedWarnings"),
-    failed: t("phaseFailed"),
-    cancelled: t("phaseCancelled"),
+    idle: t("plugin.dbMigrator.phaseIdle"),
+    preparing: t("plugin.dbMigrator.phasePreparing"),
+    copying: t("plugin.dbMigrator.phaseCopying"),
+    verifying: t("plugin.dbMigrator.phaseVerifying"),
+    completed: t("plugin.dbMigrator.phaseCompleted"),
+    completed_with_warnings: t("plugin.dbMigrator.phaseCompletedWarnings"),
+    failed: t("plugin.dbMigrator.phaseFailed"),
+    cancelled: t("plugin.dbMigrator.phaseCancelled"),
   };
   return map[props.job.phase] ?? props.job.phase;
 });
@@ -64,7 +64,7 @@ const progressTone = computed<RinProgressTone>(() => {
 </script>
 
 <template>
-  <AdminSectionCard :title="t('progressTitle')" :gap="4">
+  <AdminSectionCard :title="t('plugin.dbMigrator.progressTitle')" :gap="4">
     <template #badges>
       <RinBadge :tone="phaseBadgeTone">{{ phaseLabel }}</RinBadge>
     </template>
@@ -78,7 +78,7 @@ const progressTone = computed<RinProgressTone>(() => {
         @click="emit('cancel')"
       >
         <Square :size="13" />
-        <span>{{ t("cancelMigration") }}</span>
+        <span>{{ t("plugin.dbMigrator.cancelMigration") }}</span>
       </RinButton>
       <RinButton
         v-else
@@ -89,7 +89,7 @@ const progressTone = computed<RinProgressTone>(() => {
         @click="emit('clear')"
       >
         <Trash2 :size="13" />
-        <span>{{ t("clearHistory") }}</span>
+        <span>{{ t("plugin.dbMigrator.clearHistory") }}</span>
       </RinButton>
     </template>
 
@@ -99,7 +99,7 @@ const progressTone = computed<RinProgressTone>(() => {
       :value="progressPercent"
       :tone="progressTone"
       :label="
-        t('rowsProgress', {
+        t('plugin.dbMigrator.rowsProgress', {
           copied: job.copiedRows,
           total: job.totalRows,
           tables: job.totalTables,
@@ -112,7 +112,7 @@ const progressTone = computed<RinProgressTone>(() => {
       v-if="job.error"
       tone="danger"
       compact
-      :title="t('phaseFailed')"
+      :title="t('plugin.dbMigrator.phaseFailed')"
       :description="job.error"
     />
 

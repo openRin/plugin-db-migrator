@@ -27,7 +27,7 @@ export function useDbMigrator() {
   const sourceOptions = computed(() =>
     bindings.value.map((b) => ({
       value: b.bindingName,
-      label: `${b.bindingName} (${t("bindingMeta", { tables: b.tableCount, rows: b.totalRows })})`,
+      label: `${b.bindingName} (${t("plugin.dbMigrator.bindingMeta", { tables: b.tableCount, rows: b.totalRows })})`,
     })),
   );
 
@@ -36,7 +36,7 @@ export function useDbMigrator() {
       .filter((b) => b.bindingName !== sourceBinding.value)
       .map((b) => ({
         value: b.bindingName,
-        label: `${b.bindingName} (${t("bindingMeta", { tables: b.tableCount, rows: b.totalRows })})`,
+        label: `${b.bindingName} (${t("plugin.dbMigrator.bindingMeta", { tables: b.tableCount, rows: b.totalRows })})`,
       })),
   );
 
@@ -74,7 +74,7 @@ export function useDbMigrator() {
           res.bindings.find((b) => b.bindingName !== sourceBinding.value)?.bindingName ?? "";
       }
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : t("error"));
+      toast.error(err instanceof ApiClientError ? err.message : t("plugin.dbMigrator.error"));
     } finally {
       refreshing.value = false;
       loading.value = false;
@@ -119,9 +119,9 @@ export function useDbMigrator() {
         overwriteTarget: overwriteTarget.value,
       });
       if (status.value) status.value = { ...status.value, job: res.job };
-      toast.success(t("startedToast"));
+      toast.success(t("plugin.dbMigrator.startedToast"));
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : t("error"));
+      toast.error(err instanceof ApiClientError ? err.message : t("plugin.dbMigrator.error"));
     } finally {
       submitting.value = false;
     }
@@ -131,14 +131,14 @@ export function useDbMigrator() {
     const tgt = selectedTargetSummary.value;
     if (tgt && (tgt.tableCount > 0 || tgt.totalRows > 0)) {
       const ok = await confirmDialog({
-        title: t("confirmOverwriteTitle"),
-        description: t("confirmOverwriteDesc", {
+        title: t("plugin.dbMigrator.confirmOverwriteTitle"),
+        description: t("plugin.dbMigrator.confirmOverwriteDesc", {
           source: sourceBinding.value,
           target: targetBinding.value,
           rows: tgt.totalRows,
         }),
-        confirmLabel: t("confirmOverwriteAction"),
-        cancelLabel: t("cancel"),
+        confirmLabel: t("plugin.dbMigrator.confirmOverwriteAction"),
+        cancelLabel: t("plugin.dbMigrator.cancel"),
         tone: "danger",
       });
       if (!ok) return;
@@ -151,10 +151,10 @@ export function useDbMigrator() {
     submitting.value = true;
     try {
       await dbMigratorApi.cancel();
-      toast.info(t("cancelledToast"));
+      toast.info(t("plugin.dbMigrator.cancelledToast"));
       await loadStatus();
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : t("error"));
+      toast.error(err instanceof ApiClientError ? err.message : t("plugin.dbMigrator.error"));
     } finally {
       submitting.value = false;
     }
@@ -165,9 +165,9 @@ export function useDbMigrator() {
     try {
       await dbMigratorApi.clearJob();
       if (status.value) status.value = { ...status.value, job: null };
-      toast.success(t("clearedToast"));
+      toast.success(t("plugin.dbMigrator.clearedToast"));
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : t("error"));
+      toast.error(err instanceof ApiClientError ? err.message : t("plugin.dbMigrator.error"));
     } finally {
       submitting.value = false;
     }
